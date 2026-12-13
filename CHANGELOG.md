@@ -9,6 +9,70 @@ ships.
 
 ## Unreleased
 
+## 0.10.28 - 2026-12-13
+
+Packages: `@abstractframework/panel-chat` 0.9.18 (from 0.9.17) and `@abstractframework/ui-kit` 0.9.33 (from 0.9.32).
+Other packages retain their versions.
+panel-chat 0.9.18 needs ui-kit `^0.9.33` (peer dependency): `AutomationView` relies on the one-row chips; upgrade them together.
+
+Host notes:
+- AbstractCode web `automation_page.test.tsx` (~105) matches the task footer's tag by regex: it now carries
+  `role="toolbar" aria-label=… data-roving` when the run has actions (Context or `renderRunActions`).
+- Assistant web overrides `.aa-chat .pc-chat-item { max-width: 96% }`: it keeps a sideways scroll with a long
+  message until it removes that rule or adds `var(--pc-item-room, 100%)` to its `min()`.
+- Bubbles are up to 19 px narrower than in 0.9.17 (38 px in a host without a border-box reset): they are now
+  border-box and leave the jump buttons' gutter.
+
+What each host removes: its own automation page layout (AbstractCode web's `automationHeaderCompact` and
+`code-auto-top` / `code-auto-compact` rules; Observer's and Assistant web's short-pane chip rows and page
+sizing) in favour of `AutomationView`; its own "Not sent" note or banner for push-to-talk / dictation in favour of
+`sendRef`.
+
+### Added
+
+- **`AutomationView`: one automation's page, the same in every app.** The header card (and the host's facts)
+  above, the runs below as the page's one scroll surface, keeping at least 55% of the height at any size: the full
+  header stays only while it leaves them that much (`automationHeaderCompact`, measured on the view, no viewport
+  breakpoint); otherwise the header is one row (the host's `start`, the title, the state and **Controls**) and
+  Controls opens the full card over the runs (`aria-expanded`; focus goes into the card, stays there, and comes
+  back; Escape closes Archive's confirmation first, then the card; a click outside or "Hide controls" closes it;
+  the card is bounded by the view). In compact mode the row is one line: the title and a long `start` give way and
+  the host's `notes` move into the card. The chat is not remounted per automation (a "Not sent" talk message
+  survives a round trip). Nothing above the thread scrolls. On a short pane (under 600 px) the chips are one
+  swipeable row and the composer starts at one line (`AutomationChat` / `WorkflowChat` `composerRows`). Slots:
+  `start`, `notes`, `facts`. (Lifted from AbstractCode web's page.)
+
+- **A host's own send through the chat**: `WorkflowChat` `sendRef` receives `send(text, {mentions?})`, for
+  push-to-talk and dictation that sends at once. It goes through `onSend` (or the steer) like the composer's Send,
+  so a failure is the same "Not sent" message with Retry / Edit / Delete, kept with its conversation and never
+  duplicated; a pending send is not a failure; a stopped one, or one the chat cannot make now (a busy run, another
+  send in flight), puts the words in the message box. It resolves with what happened (`ChatSendOutcome`: `sent`,
+  `failed`, `stopped`, `held`, `partial`, `moved`). Words are never lost or misplaced: in the Avatar view a failed
+  send puts them in the box; a send stopped after the person went to another conversation resolves `moved` and
+  writes nothing there; a host send asked while another send is in flight waits for it instead of joining the box;
+  the same words asked twice at once are one send; mentions are dropped while `mentionsUnavailable` (as for the
+  composer); a send pending when the chat unmounts resolves `stopped` or `failed` (never `sent`) and no box holds
+  its words: the host keeps them. Hosts can drop their own "Not sent" note for that path.
+- **An automation's attempts and run id are back**: a failed run retried reads "Failed after 3 attempts"; a
+  completed one "Run #40 · on schedule · completed after 2 attempts" in its task footer. The run line's tooltip is
+  the run id, and the Context dialog shows it as text to copy ("Run id").
+
+### Changed
+
+- **The hidden-errors line has its own band**: an opaque strip across the thread (`--pc-thread-bg`, default the
+  page background) with the pill centred in it, so no message text shows through or beside it while it is stuck at
+  the top.
+- **A long message never makes the conversation scroll sideways**: bubbles are border-box and capped by the room
+  the thread leaves after the jump buttons' gutter (`--pc-item-room`).
+- **Header chips on touch**: wrapped rows keep 8 px between their 44 px touch rows; `AutomationHeaderCard`
+  `chipRow="scroll"` puts them on one swipeable row (what `AutomationView` asks for on a short pane).
+- **One tab stop per run footer**: an automation run's footer actions (Context and the host's
+  `renderRunActions`) and its answer's extras are each one toolbar (a line with no action stays a plain line; keys
+  inside an opened disclosure stay there); a run in progress on a later attempt says "attempt 2": Tab reaches it once, the arrow keys (Home / End)
+  move inside (`RovingToolbar`, the kit's one-stop pattern).
+- **Retry's reason says the actual cause**: a disabled Retry gives the host's own words (`busyLabel` while busy,
+  `blockedNotice` when blocked), so a conversation still being read says so instead of "wait for the run".
+
 ## 0.10.27 - 2026-12-13
 
 Packages: `@abstractframework/panel-chat` 0.9.17 (from 0.9.16) and `@abstractframework/ui-kit` 0.9.32 (from 0.9.31).

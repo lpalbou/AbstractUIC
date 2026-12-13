@@ -153,9 +153,20 @@ open on a run it hides, and does not read a hidden run's input files until it is
 (`showErrors` / `onShowErrorsChange` to remember the choice). The automation's id is the chat's
 `conversationKey`. A host's own
 actions on a run (Discuss this run, its files, its ledger) go in the run's task footer through
-`renderRunActions(row)`. A composer ("Talk about its latest run") only when the host passes
+`renderRunActions(row)`; each run's footer is one keyboard stop (arrow keys inside). A retried run says
+so: "Failed after 3 attempts" on its failure card, "completed after 2 attempts" in its task footer.
+The run id is the run line's tooltip and appears in the Context dialog as text to copy. A composer ("Talk about its latest run") only when the host passes
 `onTalk(text, index)`; a host that draws its header inside the chat passes `header`. The chat has
 no day separator: each card's stamp says its day ("Yesterday · 08:13 PM", "Nov 10 · 12:06 AM").
+
+## AutomationView
+
+panel-chat's `AutomationView` is the page for one automation in every app: `AutomationHeaderCard`
+(its props in `header`) and the host's facts (`facts`) above, `AutomationChat` (its props in `chat`)
+below as the page's one scroll surface. The runs keep at least 55% of the view's height: otherwise the
+header is one row (the host's `start`, the title, the state, **Controls**) and the card opens over the
+runs. On a short pane the chips are one swipeable row (`AutomationHeaderCard` `chipRow="scroll"`) and the
+composer starts at one line. Hosts delete their own page layout for it.
 
 ## AutomationPanel
 

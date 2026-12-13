@@ -68,6 +68,12 @@ export type AutomationHeaderCardProps = {
   headerChip?: AutomationHeaderChip;
   /** The Files chip: the host's folder browser for the automation's own folder. */
   onOpenWorkspace?(runId: string): void;
+  /**
+   * The parameter chips: `"wrap"` (default: wrapped rows; on a narrow card, one swipeable row) or
+   * `"scroll"`: always one swipeable row (a short pane: panel-chat's `AutomationView` asks for it
+   * below 600 px of height, so wrapped rows never take the runs' room).
+   */
+  chipRow?: "wrap" | "scroll";
   nowMs?: number;
   /** Controlled Edit dialog (a list row's Edit opens it at once); see `AutomationPanelProps.editOpen`. */
   editOpen?: boolean;
@@ -166,7 +172,7 @@ export function AutomationHeaderCard(props: AutomationHeaderCardProps): React.Re
   const errText = shownError ? apiErrorText(shownError) : null;
 
   return (
-    <section ref={rootRef} className={`af-auto af-auto-headcard${props.className ? ` ${props.className}` : ""}`} aria-labelledby={titleId} aria-busy={busy} data-automation-id={summary.automation_id}>
+    <section ref={rootRef} className={`af-auto af-auto-headcard${props.className ? ` ${props.className}` : ""}`} aria-labelledby={titleId} aria-busy={busy} data-automation-id={summary.automation_id} {...(props.chipRow === "scroll" ? { "data-chips": "row" } : {})}>
       <AutomationHeader
         summary={summary}
         definition={props.definition}

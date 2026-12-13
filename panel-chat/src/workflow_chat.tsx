@@ -66,6 +66,16 @@ export type ChatToolbar = {
   copyTranscript?: boolean;
 };
 
+/** What a send through the chat came to: `sent`; `failed` (kept as a "Not sent" message, or in the
+ * Avatar view the words in the box); `stopped` by the person (the words in the box); `held` (the chat
+ * could not send now: the words in the box); `partial` (went, some mentions stopped); `moved` (stopped
+ * after the person went to another conversation: no box holds the words, the host keeps them). A send
+ * still pending when the chat unmounts resolves `stopped` or `failed` with no box holding the words:
+ * the host keeps them. */
+export type ChatSendOutcome = "sent" | "failed" | "stopped" | "held" | "partial" | "moved";
+/** A host's own send through the chat (`WorkflowChatProps.sendRef`). */
+export type WorkflowChatSend = (text: string, opts?: { mentions?: ChatMentionSent[] }) => Promise<ChatSendOutcome>;
+
 export type WorkflowChatProps = {
   /** Optional second presentation; the existing controlled composer and actions stay mounted.
    * Its `sessionKey` defaults to `conversationKey`. */
@@ -83,6 +93,20 @@ export type WorkflowChatProps = {
   earlier?: ChatThreadProps["earlier"];
   /** `false`: no composer (a read-only thread whose host offers no message to send). Default true. */
   composer?: boolean;
+  /** The message box's starting height in lines (it grows as the person types). Default 2. */
+  composerRows?: number;
+  /**
+   * The host's own send through the chat (push-to-talk, dictation that sends at once): the chat
+   * puts its `send(text, {mentions?})` here. It goes through `onSend` (or the steer) like the
+   * composer's Send, so a failure is the same "Not sent" message with Retry / Edit / Delete, kept
+   * with its conversation; a pending send is not a failure; a stopped one, or one the chat cannot
+   * make now ("held": a busy run, another send in flight), puts the words in the box. When the box
+   * held the start of the message (words typed before speaking), it is emptied on failure like a
+   * composer send. A host send asked while another send is in flight waits for it, then goes (or is
+   * held); the same words asked again while they are being sent are that same send. Mentions are
+   * dropped while `mentionsUnavailable`, as for the composer. Resolves with a `ChatSendOutcome`.
+   */
+  sendRef?: React.MutableRefObject<WorkflowChatSend | null>;
   /** Earlier errors shown or hidden (default hidden): `ChatThreadProps.showErrors`. */
   showErrors?: ChatThreadProps["showErrors"];
   onShowErrorsChange?: ChatThreadProps["onShowErrorsChange"];
@@ -331,6 +355,8 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
   const sendAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const sendInFlightRef = useRef(false);
+  // The send in flight, for a host send that waits behind it.
+  const inFlightRef = useRef<Promise<void> | null>(null);
   const cancelInFlightRef = useRef(false);
   const attachInFlightRef = useRef(false);
   const sendSequenceRef = useRef(0);
@@ -576,16 +602,20 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
    * message went after all (its mentions stopped partway, or it is already in the thread: the banner
    * says so, nothing to resend). A send the person stopped is never a failure.
    */
-  const deliver = async (text: string, held: readonly ChatMention[], retry: UnsentSend | null) => {
+  const deliver = async (text: string, held: readonly ChatMention[], retry: UnsentSend | null, given?: { mentions?: ChatMentionSent[] }): Promise<ChatSendOutcome> => {
     const avatar = Boolean(props.avatarConversation);
     const asked = conversation;
-    if (retry && retry.conversation !== asked) return;
+    if (retry && retry.conversation !== asked) return "held";
     // A send refused before it is attempted (an attachment not attached yet): nothing went, the
-    // box stays as it is; the composer's notice says why.
+    // box keeps (or, for the host's own send, gets) the words; the composer's notice says why.
     const block = attachmentItems.length ? unattachedSendBlock(attachmentItems) : null;
-    if (block && !retry) return void setError({ action: "blocked", message: block, retry: false });
+    if (block && !retry) {
+      if (given) toBox(text);
+      setError({ action: "blocked", message: block, retry: false });
+      return "held";
+    }
     const route: UnsentSend["route"] = retry ? retry.route : steering ? { kind: "steer", mode: activeSteerMode } : { kind: "send" };
-    const sentPayload = retry ? retry.mentions : sentMentions(text);
+    const sentPayload = retry ? retry.mentions : given ? given.mentions ?? [] : sentMentions(text);
     const list = Array.isArray(props.messages) ? props.messages : [];
     const entry: UnsentSend = retry ?? {
       id: `unsent:${++unsentSeq.current}`,
@@ -598,21 +628,32 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       sending: false,
       after: list.length ? String(list[list.length - 1].id ?? "") || null : null,
     };
+    const here = () => latest.current.conversation === asked;
     const failed = (reason: string) => {
-      if (avatar) return void setError({ action: "send", message: reason });
+      if (avatar) {
+        // No thread to keep it in: a host's words go in the box (still this conversation), so the
+        // banner's "Try again" resends them.
+        if (given && here()) toBox(text);
+        return void setError({ action: "send", message: reason });
+      }
       stepUnsent({ type: "failed", entry: { ...entry, reason } });
-      // From the message box: its words and chips are in the thread now (only if still there).
-      if (!retry && latest.current.conversation === asked && latest.current.draft === text) {
+      // The words in the box that this message carried are in the thread now (only if still there:
+      // the box holds the message, or its start for a host's send that added to it).
+      const box = String(latest.current.draft || "").trim();
+      if (!retry && latest.current.conversation === asked && box && (box === text.trim() || (given && text.trim().startsWith(box)))) {
         props.onDraftChange("");
         if (entry.chips.length) setMentions((now) => mentionsAfterSend(now, entry.chips, []));
       }
     };
-    if (block) return failed(block);
+    if (block) return (failed(block), "failed");
     // Guidance written for a run that has ended is not turned into a new message behind the person's back.
-    if (route.kind === "steer" && !steer) return failed("The run this message was written for has ended. Edit it to send it as a new message.");
+    if (route.kind === "steer" && !steer) return (failed("The run this message was written for has ended. Edit it to send it as a new message."), "failed");
+    let outcome: ChatSendOutcome = "sent";
     const sequence = ++sendSequenceRef.current;
     const abort = new AbortController();
     if (route.kind === "send") sendAbortRef.current = abort;
+    let settle: () => void = () => undefined;
+    inFlightRef.current = new Promise<void>((r) => (settle = r));
     sendInFlightRef.current = true;
     setError(null);
     setSteerStatus(null);
@@ -646,9 +687,17 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       } else if (current()) settleMentions(held, result, false);
     } catch (reason) {
       if (abort.signal.aborted || isStoppedSend(reason)) {
+        outcome = "stopped";
         if (retry) stepUnsent({ type: "stopped", id: retry.id });
         else if (current()) settleMentions(held, reason, true);
+        // A host's own send the person stopped: its words go in the box, never lost; but only in the
+        // conversation it was asked in ("moved" otherwise: the host keeps the words).
+        if (given && current()) {
+          if (here()) toBox(text);
+          else outcome = "moved";
+        }
       } else if (unsentMentionsOf(reason) !== null) {
+        outcome = "partial";
         // The host says the message went and only some of its mentions did not (the one explicit signal).
         if (retry) {
           stepUnsent({ type: "drop", id: retry.id });
@@ -660,8 +709,10 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
           setError({ action: "partial", message: messageFor(reason), retry: Boolean(unsentMentionsOf(reason)?.length) });
           if (!retry) settleMentions(held, reason, true);
         }
-      } else if (mountedRef.current) {
-        failed(messageFor(reason));
+      } else {
+        // Failed, whether or not the chat is still there (a send pending at unmount never reads "sent").
+        outcome = "failed";
+        if (mountedRef.current) failed(messageFor(reason));
       }
     } finally {
       if (sendAbortRef.current === abort) sendAbortRef.current = null;
@@ -669,14 +720,58 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
         sendInFlightRef.current = false;
         setSendPending(false);
       }
+      settle();
     }
+    return outcome;
   };
+
+  // The host's own send (push-to-talk, dictation with auto-send) through the chat: the same rules
+  // as the composer's Send. When the chat cannot send now (another send in flight, a busy run
+  // without steering or `sendWhileBusy`, a disabled chat) the words go in the box: "held".
+  const toBox = (text: string) => {
+    const box = String(latest.current.draft || "").trim();
+    if (box === text.trim()) return;
+    if (box && text.trim().startsWith(box)) props.onDraftChange(text);
+    else restore(text, []);
+  };
+  // The same words asked again while they are being sent: the same send (one message, never two).
+  const hostPending = useRef(new Map<string, Promise<ChatSendOutcome>>());
+  const hostAttempt = async (text: string, opts?: { mentions?: ChatMentionSent[] }): Promise<ChatSendOutcome> => {
+    // Behind a send already in flight (the composer's): wait for it, then decide, so the words never
+    // join a box the host is about to clear.
+    while (sendInFlightRef.current && inFlightRef.current) await inFlightRef.current.catch(() => undefined);
+    const c = hostCtx.current;
+    if (!mountedRef.current) return "stopped";
+    if (c.disabled || c.cannotSend) {
+      c.toBox(text);
+      return "held";
+    }
+    // The same rule as the composer: no mentions while mentions are unavailable.
+    return c.deliver(text, [], null, { mentions: c.mentionsUsable ? opts?.mentions ?? [] : [] });
+  };
+  const hostSend: WorkflowChatSend = (text, opts) => {
+    const key = String(text || "").trim();
+    if (!key) return Promise.resolve("held");
+    const pending = hostPending.current.get(key);
+    if (pending) return pending;
+    const run = hostAttempt(text, opts).finally(() => hostPending.current.delete(key));
+    hostPending.current.set(key, run);
+    return run;
+  };
+  // What a host send reads when it runs (it may wait behind another send): the latest render's.
+  const hostCtx = useRef({ disabled, cannotSend: false, mentionsUsable: false, toBox, deliver });
+  hostCtx.current = { disabled, cannotSend: !steering && !props.sendWhileBusy && Boolean(props.busy), mentionsUsable: mentionsOn && !String(props.mentionsUnavailable || "").trim(), toBox, deliver };
+  if (props.sendRef) props.sendRef.current = hostSend;
+  const sendRefProp = props.sendRef;
+  useEffect(() => () => {
+    if (sendRefProp && sendRefProp.current) sendRefProp.current = null;
+  }, [sendRefProp]);
 
   const submit = async () => {
     const draft = String(props.draft || "");
     if (disabled || sendInFlightRef.current || !draft.trim()) return;
     if (!steering && !props.sendWhileBusy && props.busy) return;
-    await deliver(draft, mentionsOn ? mentions : [], null);
+    void (await deliver(draft, mentionsOn ? mentions : [], null));
   };
 
   // The words (and chips) back in the message box, after what is there; focus follows.
@@ -736,10 +831,14 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
   // Retry is disabled exactly when its handler would refuse, with the reason in words.
   const unsentBlocked = (m: ChatMessage): string | false => {
     const entry = unsent.find((e) => e.id === m.id && e.conversation === conversation);
+    // From the actual cause, in the host's words when it gives them (`blockedNotice`, `busyLabel`):
+    // a conversation still being read holds, it does not refuse.
+    const own = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+    if (blocked) return own(props.blockedNotice) || "Sending is unavailable right now.";
     if (disabled) return "Sending is unavailable right now.";
     if (sendPending) return "Another message is being sent.";
     if (!entry) return false;
-    if (entry.route.kind === "send" && props.busy && !props.sendWhileBusy) return "Wait for the current run to finish to send this again.";
+    if (entry.route.kind === "send" && props.busy && !props.sendWhileBusy) return own(props.busyLabel) || "Wait for the current run to finish to send this again.";
     return false;
   };
   const threadMessages = useMemo(() => {
@@ -1076,7 +1175,7 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
                 : "Steering…"
               : props.busyLabel
           }
-          rows={2}
+          rows={props.composerRows ?? 2}
           onAttach={props.onAttach ? () => void attach() : undefined}
           attachLabel="Attach file"
           attachPending={attachPending}

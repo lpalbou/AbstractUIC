@@ -103,10 +103,15 @@ if (resolve(coarse, ".pc-auto-foot__action")["min-width"] !== "var(--tap-min, 44
   // A narrow THREAD (a phone, a 320px drawer on a desktop): a container query on the thread.
   const phone = blocks_of(css, /@container pc-thread \(max-width: 479\.98px\)\s*\{/g);
   const wide = blocks_of(css, /@container pc-thread \(min-width: 480px\)\s*\{/g);
-  if (resolve(wide, ".pc-chat-thread > :not(.pc-chat-jump)")["margin-inline-end"] !== "var(--pc-jump-gutter)") fail("a thread 480px and wider keeps a gutter for the jump buttons on their side (margin-inline-end: var(--pc-jump-gutter))");
+  if (resolve(wide, ".pc-chat-thread > :not(.pc-chat-jump):not(.pc-chat-errors-band)")["margin-inline-end"] !== "var(--pc-jump-gutter)") fail("a thread 480px and wider keeps a gutter for the jump buttons on their side (margin-inline-end: var(--pc-jump-gutter))");
   if (!/\.pc-chat-thread\s*\{\s*--pc-jump-gutter:\s*40px;/.test(css) || resolve(coarse, ".pc-chat-thread")["--pc-jump-gutter"] !== "48px") fail("the gutter is sized to the buttons: 40px, 48px on touch screens (44px buttons)");
   for (const v of ["status", "warn", "error", "report_bug", "report_feature"]) if (resolve(css, `.pc-chat-item--${v}`).width === "100%") fail(`.pc-chat-item--${v} must stretch (width: auto), never width: 100%: it would overflow the gutter`);
   if (/--pc-jump-lift/.test(css)) fail("the jump buttons sit at a fixed spot (no measured lift)");
+  // The hidden-errors line: its own opaque band across the thread while stuck (2026-12 review: the
+  // pill overlaid message text and a sliver of the bubble above showed beside it).
+  const errBand = resolve(css, ".pc-chat-errors-band");
+  if (errBand.position !== "sticky" || errBand["align-self"] !== "stretch" || !/--pc-thread-bg/.test(errBand.background || "")) fail(`the errors line sits in a sticky, full-width, opaque band (position: sticky; align-self: stretch; background: var(--pc-thread-bg, …)), got ${JSON.stringify(errBand)}`);
+  if (resolve(css, ".pc-chat-errors").position === "sticky") fail("the pill itself is not sticky: the band is");
   const band = resolve(phone, ".pc-chat-jump");
   if (band.height !== "var(--tap-min, 44px)" || band["align-self"] !== "stretch") fail(`phone: the jump row must be a real 44px band across the thread's bottom edge (height: var(--tap-min, 44px); align-self: stretch), got ${JSON.stringify(band)}`);
   if (!/--ui-surface-0/.test(resolve(phone, ".pc-chat-jump::before").background || "")) fail("phone: the jump band must put the chat's surface behind the buttons (::before background var(--ui-surface-0, …)), so text scrolls under the edge, never under a button");

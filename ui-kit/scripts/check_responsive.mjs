@@ -273,6 +273,16 @@ for (const [sel, name] of [[".af-gateway-signin", "af-signin"], [".af-appearance
 }
 for (const name of ["af-signin", "af-dialog", "af-auto", "af-tool-policy"]) if (!css.includes(`@container ${name} `)) fail(`no @container ${name} rule uses the declared container`);
 
+// F. the automation header's chips (0.9.33): on a short pane ONE swipeable row (chipRow="scroll"), and
+// wrapped rows on touch keep their 44px touch rows apart (2026-12: 6px apart, a tap landed on the
+// neighbouring row).
+if (!/\.af-auto-headcard\[data-chips="row"\] \.af-auto__chips\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto/.test(css)) fail('AutomationHeaderCard chipRow="scroll": the chips must be one swipeable row');
+{
+  const coarse = [...css.matchAll(/@media \(pointer: coarse\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+  const gap = coarse.match(/\.af-auto__chips\s*\{\s*row-gap:\s*(\d+)px/);
+  if (!gap || Number(gap[1]) < 8) fail("touch: wrapped chip rows keep at least 8px between their 44px rows (row-gap)");
+}
+
 if (failures) {
   console.error(`check_responsive: ${failures} failure(s)`);
   process.exit(1);

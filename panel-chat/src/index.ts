@@ -183,6 +183,7 @@ export {
 } from "./automation_chat.js";
 export {
   RunContextBody,
+  RUN_CONTEXT_ID_LABEL,
   RunContextDialog,
   carriedMessage,
   runContextSummarySentence,
@@ -194,6 +195,8 @@ export {
   type RunContextSummary,
   type RunContextTarget,
 } from "./run_context.js";
+export { RovingToolbar, rovingIndex } from "./roving_toolbar.js";
+export { AutomationView, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
 export { presentInteraction, type InteractionController, type PresentInteractionOptions } from "./present_interaction.js";
 export {
   WorkspaceBrowser,
@@ -261,7 +264,7 @@ export {
   type ComposerAttachmentState,
   type UseAttachmentUploadsOptions,
 } from "./attachment_uploads.js";
-export type { ChatSteer, ChatSteerMode, ChatSteerResult, ChatToolbar } from "./workflow_chat.js";
+export type { ChatSendOutcome, ChatSteer, ChatSteerMode, ChatSteerResult, ChatToolbar, WorkflowChatSend } from "./workflow_chat.js";
 export { chatMediaFromArtifact, chatMediaForArtifacts } from "./chat_media.js";
 export type { ResolvedArtifact } from "./workflow_runtime.js";
 export { fileRawLink, isLocalObjectUrl, objectUrlRawLinkSafe } from "./chat_media.js";

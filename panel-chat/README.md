@@ -14,7 +14,7 @@ the [Adoption guide](../docs/adoption-guide.md)).
 Declared in `panel-chat/package.json`:
 
 - `react@^18`, `react-dom@^18`
-- `@abstractframework/ui-kit` `^0.9.28` (icons, the responsive tokens, `AfFileViewer` / relative time for the workspace browser and `FileViewer`, `AfAudioPlayer` for audio previews and chat media, `ActivityAvatar` for an author's orb, `AfDrawerSystem` panels, and the session tool-policy client types). Upgrade the two packages together: panel-chat 0.9.12 needs ui-kit `^0.9.28` (AbstractUIC 0.10.20 ships ui-kit 0.9.28).
+- `@abstractframework/ui-kit` `^0.9.33` (the automation header's one-row chips that `AutomationView` uses; icons, the responsive tokens, `AfFileViewer` / relative time for the workspace browser and `FileViewer`, `AfAudioPlayer` for audio previews and chat media, `ActivityAvatar` for an author's orb, `AfDrawerSystem` panels, and the session tool-policy client types). Upgrade the two packages together: panel-chat 0.9.12 needs ui-kit `^0.9.28` (AbstractUIC 0.10.20 ships ui-kit 0.9.28).
 
 ## Install
 
@@ -462,7 +462,9 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   host passes its noun with `errorWords` (`AutomationChat` says "failed runs").
   `showErrors` / `onShowErrorsChange` make it controlled (default hidden; the kit
   stores nothing). The browser's find cannot find a hidden message: the line says
-  how many there are.
+  how many there are. The line sits in its own opaque band across the thread
+  while stuck (`--pc-thread-bg`, default `--bg-primary`: a host whose thread
+  sits on another surface sets it).
 - **A message that could not be sent keeps its place.** `ChatMessage.unsent =
   { reason, sending? }` (plain data) makes a user message "Not sent · reason"
   ("Sending…" while it retries). Its buttons come from the thread, like the
@@ -495,6 +497,15 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   - The kit-made messages reach the host's `messageProps` callbacks
     (`renderFooter`, `variant`, `onSpeakToggle`) like any other: tell them
     apart by `message.unsent` (and their ids start with `"unsent:"`).
+  - A host's own send (push-to-talk, dictation that sends at once) goes
+    through the chat with `sendRef`: `WorkflowChat` puts `send(text,
+    {mentions?})` in the ref the host passes, with the same rules as the
+    composer's Send (Not sent / Retry / Edit / Delete, conversation, no
+    duplicate). A stopped send, or one the chat cannot make now ("held"),
+    puts the words in the box; it resolves with a `ChatSendOutcome`.
+  - A disabled Retry says the actual cause in the host's words (`busyLabel`,
+    `blockedNotice`); `unsentDisabled` (card prop) may be a reason or a
+    function of the message.
   - A bare `ChatThread` host with its own send sets `unsent` on its own user
     message, passes `onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent` if
     it offers them) in `messageProps`, and clears `unsent` when the send goes.
@@ -510,6 +521,17 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   (by ids; without ids, by the first message); an empty thread getting its
   first message, or a reload through an empty list, is the same conversation;
   the unsent copies of a conversation left that way are dropped.
+
+### One automation's page: `AutomationView`
+
+`<AutomationView header={headerCardProps} chat={automationChatProps} start={<Back/>} notes={…} facts={…} />`
+is the page every app mounts for one automation: the header card and the host's facts above, the runs
+below as the page's one scroll surface, which keeps at least 55% of the view's height
+(`AUTOMATION_THREAD_SHARE`, `automationHeaderCompact(pageHeight, fixed)`, measured on the view). When
+the full header would leave less, it is one row (start, title, state, **Controls**) and Controls opens
+the card over the runs (Escape or "Hide controls" closes it; `AUTOMATION_VIEW_WORDS`). Under 600 px
+of height (`AUTOMATION_SHORT_PANE_PX`) the chips are one swipeable row and the composer starts at one
+line. Give it the full height of its pane (it is `height: 100%`, a flex column).
 
 `AvatarConversation` (the Avatar view: one live line and the latest answer, not a scrolling
 conversation) has neither the jump buttons nor the errors line; `RunContextDialog` lists a run's

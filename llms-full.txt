@@ -21,7 +21,7 @@ Important integration notes:
 - Components are **host-driven**: hosts provide data + callbacks; packages don’t import host code.
 - Chat input is one rounded multiline `ChatComposer` everywhere (circular accessible Send, composer-owned Attach, `leading`/`actions`/`trailingActions` slots, `submitKey`, `canSubmit`); `variant="legacy"` / `WorkflowChat.composerVariant="legacy"` restores the flat layout.
 - One shared component per user-facing job, composed on AbstractGateway's contracts (ADR 0001): use the job table in `docs/adoption-guide.md` before building anything app-local.
-- `@abstractframework/panel-chat` 0.9.17 needs `@abstractframework/ui-kit` `^0.9.28` (peer dependency); upgrade them together.
+- `@abstractframework/panel-chat` 0.9.18 needs `@abstractframework/ui-kit` `^0.9.33` (peer dependency); upgrade them together.
 - Metrics components poll their supplied endpoints. The connected Docs assistant reads Gateway voice defaults, and user actions use its injected authenticated transport for questions, history, attachments and manual speech.
 - Always import the package CSS from your app entrypoint (especially in Next.js). Start with `docs/getting-started.md` → `docs/api.md`.
 
@@ -72,8 +72,8 @@ If you cannot follow links, use `llms-full.txt` (generated; inlines the contents
 
 ## Packages
 
-- [@abstractframework/ui-kit](ui-kit/README.md) (0.9.32): theme tokens (21 themes) and the responsive layer (breakpoints, touch sizes, sheets, viewport helpers); app shell (AfAppShell) with the top-right cluster (AfTopBarActions: extras · docs · assistant · appearance · about · signed-in identity · connection pill; principalFromConnection), drawer system (AfDrawerSystem; AfRailDrawer wraps it), appearance dialog and compact About card (AfAbout / AfAboutDialog, fetchAboutVersions, aboutVersionsFromGateway) + AbstractFramework identity helpers; Gateway connect modal + useGatewayConnection hook; inputs: AfSelect, ProviderModelPicker naming the gateway default (createGatewayModelTransport, withRunModel, reasoningLadder), ToolModeEditor (Off / Ask / Auto per tool; tool_plan helpers, createToolLayerStore; ToolPolicyEditor deprecated) and a chat's tool policy stored on the gateway (createSessionToolPolicyClient, sessionPolicyFromLayer); voice: AfVoiceSection (rows, ttsSlot, voiceLibrary, fetchLanguages, previewVoice), the standalone AfVoiceOutput / AfVoiceInput, AfVoiceMicButton (Hold to talk / Tap to talk), AfVoiceLevelMeter, useGatewayVoice (streaming TTS, push-to-talk, live level, mute), useVoicePreferences, useVoiceDefaults, VoiceLibraryPanel, GATEWAY_VOICE_ROUTES; file viewer (AfFileViewer with video, AfCodeBlock, AfAudioPlayer waveform audio player); settings rows (AfSettingsGroup, AfSettingRow, AfOverrideRow); relative time; console islands; phase capability matrix, critical action dialog, steer composer, disclosure list, chips, icons; automations panel (Active switch) + schedule dialog + client; AfSwitch, AfTabs, AfModal, randomId
-- [@abstractframework/panel-chat](panel-chat/README.md) (0.9.17, needs ui-kit ^0.9.28): the one chat surface WorkflowChat, the Avatar view AvatarConversation (one live line + Findings panel; conversationLive, conversationFindings) over WorkflowSessionController, rendered from AbstractGateway's replay view when the transport has `replayView` (createReplayViewTransport, applyDelta, ReplayViewFold, projectReplayView; labeled ledger-fold fallback) (steer/queue, typed attachment chips + useAttachmentUploads, toolbar, per-message slots, onSend signal + onCancel, file media + STT transcripts via chatMediaFromArtifact / resolveArtifact), live replies (`llm.delta`), presentInteraction + WorkflowInteractionPanel (a tool approval offers exactly Deny / Allow / Allow All, the allows for this session only; Decide later; card variant), a session's tool policy stored on the gateway (controller option sessionToolPolicy, capability-gated; without it Allow covers the request only; policy decisions as activity lines), DocsAssistantDrawer + docsAssistantPanel, AssistantPanel + assistantDrawerPanel, ScheduleThisAction + FromAutomationBadge, WorkspaceBrowser + FileViewer / useWorkspaceFilePreview, `@` mentions in the composer (mentionCandidates → a chip inside the text where `@query` was, drawn by a mirror over the textarea; onSend carries {text, mentions: [{id, name, kind, index, start}]}, each chip written "@Name" in text; unsentMentions / mentionResend for a send that stopped partway; the same chips in the bubbles from ChatMessage.mentions, placed by start, and the host's card on a chip after a 150 ms rest via renderMentionCard) and who answered on each reply (ChatMessage.author, chatAuthorView, ChatAuthorMark), what a reply kept as badges under its words (ChatMessage.notices, ChatNoticeBadges, onNoticeOpen; served turn notices, never markers read from text; kinds diary, question, question_resolved {kind, record_id, title} "question resolved: <title>", lesson, interest, realization), chat thread/message UI (one message footer spec: dated stamp, permanent speaker, copy, structured stat chips; in every thread the jump buttons, jump buttons in a fixed gutter, earlier errors hidden behind one toggle (chatHiddenErrors, showErrors, unreadIds) and a message that could not be sent kept as "Not sent" with Retry (ChatMessage.unsent data + messageProps.onRetryUnsent; WorkflowChat from onSend rejecting, per conversationKey)) + markdown/json renderers
+- [@abstractframework/ui-kit](ui-kit/README.md) (0.9.33): theme tokens (21 themes) and the responsive layer (breakpoints, touch sizes, sheets, viewport helpers); app shell (AfAppShell) with the top-right cluster (AfTopBarActions: extras · docs · assistant · appearance · about · signed-in identity · connection pill; principalFromConnection), drawer system (AfDrawerSystem; AfRailDrawer wraps it), appearance dialog and compact About card (AfAbout / AfAboutDialog, fetchAboutVersions, aboutVersionsFromGateway) + AbstractFramework identity helpers; Gateway connect modal + useGatewayConnection hook; inputs: AfSelect, ProviderModelPicker naming the gateway default (createGatewayModelTransport, withRunModel, reasoningLadder), ToolModeEditor (Off / Ask / Auto per tool; tool_plan helpers, createToolLayerStore; ToolPolicyEditor deprecated) and a chat's tool policy stored on the gateway (createSessionToolPolicyClient, sessionPolicyFromLayer); voice: AfVoiceSection (rows, ttsSlot, voiceLibrary, fetchLanguages, previewVoice), the standalone AfVoiceOutput / AfVoiceInput, AfVoiceMicButton (Hold to talk / Tap to talk), AfVoiceLevelMeter, useGatewayVoice (streaming TTS, push-to-talk, live level, mute), useVoicePreferences, useVoiceDefaults, VoiceLibraryPanel, GATEWAY_VOICE_ROUTES; file viewer (AfFileViewer with video, AfCodeBlock, AfAudioPlayer waveform audio player); settings rows (AfSettingsGroup, AfSettingRow, AfOverrideRow); relative time; console islands; phase capability matrix, critical action dialog, steer composer, disclosure list, chips, icons; automations panel (Active switch) + schedule dialog + client; AfSwitch, AfTabs, AfModal, randomId
+- [@abstractframework/panel-chat](panel-chat/README.md) (0.9.18, needs ui-kit ^0.9.33): the one chat surface WorkflowChat, the Avatar view AvatarConversation (one live line + Findings panel; conversationLive, conversationFindings) over WorkflowSessionController, rendered from AbstractGateway's replay view when the transport has `replayView` (createReplayViewTransport, applyDelta, ReplayViewFold, projectReplayView; labeled ledger-fold fallback) (steer/queue, typed attachment chips + useAttachmentUploads, toolbar, per-message slots, onSend signal + onCancel, file media + STT transcripts via chatMediaFromArtifact / resolveArtifact), live replies (`llm.delta`), presentInteraction + WorkflowInteractionPanel (a tool approval offers exactly Deny / Allow / Allow All, the allows for this session only; Decide later; card variant), a session's tool policy stored on the gateway (controller option sessionToolPolicy, capability-gated; without it Allow covers the request only; policy decisions as activity lines), DocsAssistantDrawer + docsAssistantPanel, AssistantPanel + assistantDrawerPanel, ScheduleThisAction + FromAutomationBadge, WorkspaceBrowser + FileViewer / useWorkspaceFilePreview, `@` mentions in the composer (mentionCandidates → a chip inside the text where `@query` was, drawn by a mirror over the textarea; onSend carries {text, mentions: [{id, name, kind, index, start}]}, each chip written "@Name" in text; unsentMentions / mentionResend for a send that stopped partway; the same chips in the bubbles from ChatMessage.mentions, placed by start, and the host's card on a chip after a 150 ms rest via renderMentionCard) and who answered on each reply (ChatMessage.author, chatAuthorView, ChatAuthorMark), what a reply kept as badges under its words (ChatMessage.notices, ChatNoticeBadges, onNoticeOpen; served turn notices, never markers read from text; kinds diary, question, question_resolved {kind, record_id, title} "question resolved: <title>", lesson, interest, realization), chat thread/message UI (one message footer spec: dated stamp, permanent speaker, copy, structured stat chips; in every thread the jump buttons, jump buttons in a fixed gutter, earlier errors hidden behind one toggle (chatHiddenErrors, showErrors, unreadIds) and a message that could not be sent kept as "Not sent" with Retry (ChatMessage.unsent data + messageProps.onRetryUnsent; WorkflowChat from onSend rejecting, per conversationKey)) + markdown/json renderers
 - [@abstractframework/app-server](app-server/README.md): Node server side for apps: serving under the gateway's `/apps/<id>/` (base path, forwarded client address, identity header), the shared launch flags (`--gateway-url`, `--port`, `--host`), the local gateway pointer reader, and the gateway-session proxy (token → HttpOnly cookies, CSRF, URL pinning, forwarded client address + app-proxy marker; no runtime deps)
 - [@abstractframework/monitor-flow](monitor-flow/README.md): agent-cycle trace viewer + ledger adapter
 - [@abstractframework/monitor-active-memory](monitor-active-memory/README.md): KG + Active Memory explorer (ReactFlow)
@@ -524,7 +524,7 @@ picker, voice, the app shell) has one shared component: start from the job table
 ## Requirements
 
 - React packages declare `react@^18` and `react-dom@^18` as peer dependencies (see each `*/package.json`).
-- `@abstractframework/panel-chat` 0.9.17 declares `@abstractframework/ui-kit@^0.9.28` as a peer dependency: install and upgrade the two together (AbstractUIC 0.10.23 ships ui-kit 0.9.28).
+- `@abstractframework/panel-chat` 0.9.18 declares `@abstractframework/ui-kit@^0.9.33` as a peer dependency: install and upgrade the two together (AbstractUIC 0.10.23 ships ui-kit 0.9.28).
 - `@abstractframework/monitor-active-memory` also declares `reactflow@^11` as a peer dependency.
 - Packages are ESM (`"type": "module"`). In web apps, use a bundler that can consume ESM and CSS.
 
@@ -859,7 +859,7 @@ The kit absorbs proven app components rather than speculating:
 - `npm test` in `ui-kit` runs the full guard chain (build, matrix cores, theme tokens, palette
   seeds parity, About and identity checks, theme contrast, console islands); the publish hook
   runs the same chain.
-- `@abstractframework/panel-chat` 0.9.17 needs `@abstractframework/ui-kit` `^0.9.28` (peer
+- `@abstractframework/panel-chat` 0.9.18 needs `@abstractframework/ui-kit` `^0.9.33` (peer
   dependency): upgrade both together. The two built packages share the session tool-policy
   client types, which the repository's release gate checks.
 - Pages that vendor the [console islands](./console-islands.md) bundle rebuild and re-vendor it
@@ -2726,7 +2726,7 @@ Components:
 - Live replies: `WorkflowTransport.streamLedger(runId, after, onStep, signal, onOpen?, onDelta?)` — `onDelta(event: LlmDelta | LlmDeltaEnd)` receives the gateway's `llm.delta` / `llm.delta_end` frames (never the ledger cursor); `llmDeltaFromSse(eventName, data)`, `validateLlmDeltaEvent(value, eventName?)`, `isLlmDeltaEnd()`, `describeStreamUnavailable(detail?)`, `streamRepliesRuntime(mode)` (→ the `_runtime.stream` run-input entry), the event-name constants `LLM_DELTA_EVENT` / `LLM_DELTA_END_EVENT`; types `LlmDelta`, `LlmDeltaEnd`, `LlmDeltaEvent`, `LlmDeltaChannel`, `LlmDeltaEndReason`, `LlmStreamUnavailableDetail`, `StreamRepliesMode`; controller option `liveRenderIntervalMs` (default 60, also on `useWorkflowSession`). See [panel-chat README](../panel-chat/README.md#live-replies-streaming) While a live message (`ChatMessage.live`) has no text and no media, its body shows `WorkingDots` named by `live.label` (default "Working") (0.9.14); `WorkingDots` is also exported from the vendored `conversation` entry.
 - File drop and paste: `WorkflowChat`'s `onFiles(files)` turns on the drop zone and paste-to-attach (folders are refused with a visible message); the pure helpers behind it are exported too: `dragCarriesFiles()`, `draggedFileCount()`, `dropZoneLabel()`, `droppedFiles()`, `folderRefusal()`, `pastedFileName()`, `pastedFiles()`, `DragPresence` (see `panel-chat/src/file_drop.ts`)
 - `ToolActivity`, `ToolActivityGroup` (tool-call rendering; a process-spawning call shows its command-sandbox line first in its detail), `toolSandbox(result)` + `ToolSandboxLine` (the line `Sandbox: <label> · N workspaces enforced` / `Sandbox: none — refused` and the enforced paths, from the ledger's `output.sandbox`), `StatDetailPanel` + `statDetail()` (token/time/tool statistics), `formatDuration(ms)` (the chat's one duration format, "4.2s" / "3m 26s"; 0.6.1). A tool row whose `WorkflowToolActivity.approvalWait` is set (the call waited for the person's decision: the replay view's `wait.kind == "tool_approval"` with an `outcome`, or the ledger's `waiting` approval row) reads "3m 26s incl. approval wait" (0.6.1)
-- Hidden errors and Not sent (0.9.17, every thread): `ChatThread` / `WorkflowChat` `showErrors?` (default hidden), `onShowErrorsChange?(show)`, `errorWords?: Partial<ChatErrorWords>`, `keepVisible?: string[]`, `unreadIds?: string[]` (counted in the line when hidden: "28 failed runs hidden, 12 new"); `chatHiddenErrors(messages, keep, unreadIds) → {hidden, count, unread}` is the rule (an earlier `level: "error"` message hidden with its `ChatMessage.turnKey`; never the newest entry (the last message that is not unsent), an error newer than the last sent user message, a kept id or `openAt.messageId`, an `unsent` or `live` message), `chatErrorsLabel(count, shown, words?, unread?)`, `CHAT_ERROR_WORDS`. `ChatMessage.unsent?: ChatUnsent` (`{reason, sending?}`, data) draws "Not sent" and the reason under a user message; its buttons are the thread's: `ChatMessageCardProps` / `messageProps` `onRetryUnsent?(message)`, `onEditUnsent?(message)`, `onDiscardUnsent?(message)`, `unsentDisabled?`, `unsentWords?` (`CHAT_UNSENT_WORDS`). `WorkflowChat` makes such messages itself when `onSend` / `steer.onSteer` rejects (Retry = the same route once, same words and mentions; not for a pending send, an `AbortError`, or a rejection carrying `unsentMentions`; an attachment not attached yet is the composer's notice) and keeps them per `conversationKey?`, the one conversation identity (`mentionSessionKey`, `attachmentScope`, `avatarConversation.sessionKey` default to it), words `unsentWords?`; the kit-made messages have `unsent` set and ids starting with "unsent:". Types `ChatUnsent`, `ChatUnsentWords`, `ChatErrorWords`. `AutomationChat` passes its automation id as `conversationKey`, the noun `AUTOMATION_CHAT_ERROR_WORDS`, its unseen results as `unreadIds`, and takes `showErrors?` / `onShowErrorsChange?` and `renderRunActions?(row)` (the host's buttons in a run's task footer). The jump buttons sit at a fixed spot in a 40 px right gutter (a thread under 480 px: a band at its bottom edge), follow the person's scroll with `autoScroll={false}` too; `chatJumpLift` is removed. See the [README](../panel-chat/README.md#errors-and-messages-that-could-not-be-sent)
+- Hidden errors and Not sent (0.9.17, every thread): `ChatThread` / `WorkflowChat` `showErrors?` (default hidden), `onShowErrorsChange?(show)`, `errorWords?: Partial<ChatErrorWords>`, `keepVisible?: string[]`, `unreadIds?: string[]` (counted in the line when hidden: "28 failed runs hidden, 12 new"); `chatHiddenErrors(messages, keep, unreadIds) → {hidden, count, unread}` is the rule (an earlier `level: "error"` message hidden with its `ChatMessage.turnKey`; never the newest entry (the last message that is not unsent), an error newer than the last sent user message, a kept id or `openAt.messageId`, an `unsent` or `live` message), `chatErrorsLabel(count, shown, words?, unread?)`, `CHAT_ERROR_WORDS`. `ChatMessage.unsent?: ChatUnsent` (`{reason, sending?}`, data) draws "Not sent" and the reason under a user message; its buttons are the thread's: `ChatMessageCardProps` / `messageProps` `onRetryUnsent?(message)`, `onEditUnsent?(message)`, `onDiscardUnsent?(message)`, `unsentDisabled?`, `unsentWords?` (`CHAT_UNSENT_WORDS`). `WorkflowChat` makes such messages itself when `onSend` / `steer.onSteer` rejects (Retry = the same route once, same words and mentions; not for a pending send, an `AbortError`, or a rejection carrying `unsentMentions`; an attachment not attached yet is the composer's notice) and keeps them per `conversationKey?`, the one conversation identity (`mentionSessionKey`, `attachmentScope`, `avatarConversation.sessionKey` default to it), words `unsentWords?`; the kit-made messages have `unsent` set and ids starting with "unsent:". Types `ChatUnsent`, `ChatUnsentWords`, `ChatErrorWords`. `AutomationChat` passes its automation id as `conversationKey`, the noun `AUTOMATION_CHAT_ERROR_WORDS`, its unseen results as `unreadIds`, and takes `showErrors?` / `onShowErrorsChange?` and `renderRunActions?(row)` (the host's buttons in a run's task footer). The jump buttons sit at a fixed spot in a 40 px right gutter (a thread under 480 px: a band at its bottom edge), follow the person's scroll with `autoScroll={false}` too; `chatJumpLift` is removed. 0.9.18: `WorkflowChat` `sendRef` (a host's own send through the chat: `WorkflowChatSend`, `ChatSendOutcome`), the line's band (`--pc-thread-bg`), `RovingToolbar` run footers, attempts and the run id in `AutomationChat` / `RunContextBody` (`runId`, `RUN_CONTEXT_ID_LABEL`), Retry reasons from `busyLabel` / `blockedNotice`. See the [README](../panel-chat/README.md#errors-and-messages-that-could-not-be-sent)
 - `ChatThread` (thread container; renders a list of messages; `ChatThreadProps`). `openAt?: {key, messageId}` (0.9.16, also on `WorkflowChat`): the thread opens with that message at the top instead of at the bottom, once per `key`, and does not follow the bottom again until the person scrolls there; absent = as before, and the markup is the same either way
 - `ChatMessageCard` (single message rendering; `message.author` names who answered, see "Who answered" below; without it
   `message.title` names the speaker — assistants render their entity/agent name when provided, falling back to "Agent"). Read aloud:
@@ -3054,7 +3054,7 @@ flowchart LR
     MEM["@abstractframework/monitor-memory"]
   end
 
-  CHAT -->|"peer dep ^0.9.28<br/>(Icon, AfFileViewer, AfDrawer, drawer-system panels,<br/>ActivityAvatar, session tool-policy client types)"| UIKIT
+  CHAT -->|"peer dep ^0.9.33<br/>(Icon, AfFileViewer, AfDrawer, drawer-system panels,<br/>ActivityAvatar, session tool-policy client types)"| UIKIT
   AMX -->|"peer dep"| ReactFlow["reactflow (peer dependency)"]
   FLOW -->|"peer dep"| React["react / react-dom (peer dependency)"]
   CHAT -->|"peer dep"| React
@@ -4262,9 +4262,20 @@ open on a run it hides, and does not read a hidden run's input files until it is
 (`showErrors` / `onShowErrorsChange` to remember the choice). The automation's id is the chat's
 `conversationKey`. A host's own
 actions on a run (Discuss this run, its files, its ledger) go in the run's task footer through
-`renderRunActions(row)`. A composer ("Talk about its latest run") only when the host passes
+`renderRunActions(row)`; each run's footer is one keyboard stop (arrow keys inside). A retried run says
+so: "Failed after 3 attempts" on its failure card, "completed after 2 attempts" in its task footer.
+The run id is the run line's tooltip and appears in the Context dialog as text to copy. A composer ("Talk about its latest run") only when the host passes
 `onTalk(text, index)`; a host that draws its header inside the chat passes `header`. The chat has
 no day separator: each card's stamp says its day ("Yesterday · 08:13 PM", "Nov 10 · 12:06 AM").
+
+## AutomationView
+
+panel-chat's `AutomationView` is the page for one automation in every app: `AutomationHeaderCard`
+(its props in `header`) and the host's facts (`facts`) above, `AutomationChat` (its props in `chat`)
+below as the page's one scroll surface. The runs keep at least 55% of the view's height: otherwise the
+header is one row (the host's `start`, the title, the state, **Controls**) and the card opens over the
+runs. On a short pane the chips are one swipeable row (`AutomationHeaderCard` `chipRow="scroll"`) and the
+composer starts at one line. Hosts delete their own page layout for it.
 
 ## AutomationPanel
 
@@ -6228,7 +6239,7 @@ the [Adoption guide](../docs/adoption-guide.md)).
 Declared in `panel-chat/package.json`:
 
 - `react@^18`, `react-dom@^18`
-- `@abstractframework/ui-kit` `^0.9.28` (icons, the responsive tokens, `AfFileViewer` / relative time for the workspace browser and `FileViewer`, `AfAudioPlayer` for audio previews and chat media, `ActivityAvatar` for an author's orb, `AfDrawerSystem` panels, and the session tool-policy client types). Upgrade the two packages together: panel-chat 0.9.12 needs ui-kit `^0.9.28` (AbstractUIC 0.10.20 ships ui-kit 0.9.28).
+- `@abstractframework/ui-kit` `^0.9.33` (the automation header's one-row chips that `AutomationView` uses; icons, the responsive tokens, `AfFileViewer` / relative time for the workspace browser and `FileViewer`, `AfAudioPlayer` for audio previews and chat media, `ActivityAvatar` for an author's orb, `AfDrawerSystem` panels, and the session tool-policy client types). Upgrade the two packages together: panel-chat 0.9.12 needs ui-kit `^0.9.28` (AbstractUIC 0.10.20 ships ui-kit 0.9.28).
 
 ## Install
 
@@ -6676,7 +6687,9 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   host passes its noun with `errorWords` (`AutomationChat` says "failed runs").
   `showErrors` / `onShowErrorsChange` make it controlled (default hidden; the kit
   stores nothing). The browser's find cannot find a hidden message: the line says
-  how many there are.
+  how many there are. The line sits in its own opaque band across the thread
+  while stuck (`--pc-thread-bg`, default `--bg-primary`: a host whose thread
+  sits on another surface sets it).
 - **A message that could not be sent keeps its place.** `ChatMessage.unsent =
   { reason, sending? }` (plain data) makes a user message "Not sent · reason"
   ("Sending…" while it retries). Its buttons come from the thread, like the
@@ -6709,6 +6722,15 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   - The kit-made messages reach the host's `messageProps` callbacks
     (`renderFooter`, `variant`, `onSpeakToggle`) like any other: tell them
     apart by `message.unsent` (and their ids start with `"unsent:"`).
+  - A host's own send (push-to-talk, dictation that sends at once) goes
+    through the chat with `sendRef`: `WorkflowChat` puts `send(text,
+    {mentions?})` in the ref the host passes, with the same rules as the
+    composer's Send (Not sent / Retry / Edit / Delete, conversation, no
+    duplicate). A stopped send, or one the chat cannot make now ("held"),
+    puts the words in the box; it resolves with a `ChatSendOutcome`.
+  - A disabled Retry says the actual cause in the host's words (`busyLabel`,
+    `blockedNotice`); `unsentDisabled` (card prop) may be a reason or a
+    function of the message.
   - A bare `ChatThread` host with its own send sets `unsent` on its own user
     message, passes `onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent` if
     it offers them) in `messageProps`, and clears `unsent` when the send goes.
@@ -6724,6 +6746,17 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   (by ids; without ids, by the first message); an empty thread getting its
   first message, or a reload through an empty list, is the same conversation;
   the unsent copies of a conversation left that way are dropped.
+
+### One automation's page: `AutomationView`
+
+`<AutomationView header={headerCardProps} chat={automationChatProps} start={<Back/>} notes={…} facts={…} />`
+is the page every app mounts for one automation: the header card and the host's facts above, the runs
+below as the page's one scroll surface, which keeps at least 55% of the view's height
+(`AUTOMATION_THREAD_SHARE`, `automationHeaderCompact(pageHeight, fixed)`, measured on the view). When
+the full header would leave less, it is one row (start, title, state, **Controls**) and Controls opens
+the card over the runs (Escape or "Hide controls" closes it; `AUTOMATION_VIEW_WORDS`). Under 600 px
+of height (`AUTOMATION_SHORT_PANE_PX`) the chips are one swipeable row and the composer starts at one
+line. Give it the full height of its pane (it is `height: 100%`, a flex column).
 
 `AvatarConversation` (the Avatar view: one live line and the latest answer, not a scrolling
 conversation) has neither the jump buttons nor the errors line; `RunContextDialog` lists a run's
@@ -8032,7 +8065,7 @@ npm test
 
 {
   "name": "@abstractframework/abstractuic-monorepo",
-  "version": "0.10.27",
+  "version": "0.10.28",
   "private": true,
   "description": "AbstractUIC - UI packages for AbstractFramework",
   "workspaces": [
@@ -8057,7 +8090,7 @@ npm test
 
 {
   "name": "@abstractframework/ui-kit",
-  "version": "0.9.32",
+  "version": "0.9.33",
   "description": "Shared theme tokens and React components for AbstractFramework apps on AbstractGateway: app shell and signed-in identity, drawer system, gateway connection, provider/model picker, tool editor and chat tool policy, voice settings and microphone button, file viewer, automations, console islands.",
   "type": "module",
   "author": "Laurent-Philippe Albou",
@@ -8137,7 +8170,7 @@ npm test
 
 {
   "name": "@abstractframework/panel-chat",
-  "version": "0.9.17",
+  "version": "0.9.18",
   "description": "The chat surface for AbstractFramework apps on AbstractGateway: workflow chat with live replies, questions and approvals, a chat's tool policy on the gateway, attachments and generated media, the Docs assistant, and Markdown/JSON rendering.",
   "type": "module",
   "author": "Laurent-Philippe Albou",
@@ -8183,15 +8216,15 @@ npm test
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm test",
-    "test": "npm run build && tsc --noEmit --noUnusedLocals --noUnusedParameters -p . && node scripts/extract_transcript_slice.mjs --check && node scripts/check_panel_chat.mjs && node scripts/check_chat_media.mjs && node scripts/check_workflow_runtime.mjs && node scripts/check_workflow_evidence.mjs && node scripts/check_event_target.mjs && node scripts/check_tool_supervision.mjs && node scripts/check_message_files_links.mjs && node scripts/check_tool_presentation.mjs && node scripts/check_composer_stop.mjs && node scripts/check_stop_states.mjs && node scripts/check_file_drop.mjs && node scripts/check_live_replies.mjs && node scripts/check_automation_badges.mjs && node scripts/check_automation_markdown.mjs && node scripts/check_present_interaction.mjs && node scripts/check_workspace_browser.mjs && node scripts/check_approval_sync.mjs && node scripts/check_responsive.mjs && node scripts/check_secure_context.mjs && node scripts/check_docs_assistant.mjs && node scripts/check_docs_voice.mjs && node scripts/check_tool_sandbox.mjs && node scripts/check_chat_surface.mjs && node scripts/check_chat_open_at.mjs && node scripts/check_automation_chat.mjs && node scripts/check_chat_jump.mjs && node scripts/check_chat_errors.mjs && node scripts/check_chat_unsent.mjs && node scripts/check_mentions.mjs && node scripts/check_notices.mjs && node scripts/check_docs_panel.mjs && node scripts/check_session_policy.mjs && node scripts/check_replay_view.mjs && node scripts/check_replay_view_session.mjs && node scripts/check_replay_turn_gaps.mjs && node scripts/check_polish.mjs && node scripts/check_voice_playback.mjs && node scripts/check_message_footer.mjs && node scripts/check_read_aloud.mjs && node scripts/check_avatar_conversation.mjs && node scripts/check_chat_defaults.mjs && tsc -p scripts/types/tsconfig.json"
+    "test": "npm run build && tsc --noEmit --noUnusedLocals --noUnusedParameters -p . && node scripts/extract_transcript_slice.mjs --check && node scripts/check_panel_chat.mjs && node scripts/check_chat_media.mjs && node scripts/check_workflow_runtime.mjs && node scripts/check_workflow_evidence.mjs && node scripts/check_event_target.mjs && node scripts/check_tool_supervision.mjs && node scripts/check_message_files_links.mjs && node scripts/check_tool_presentation.mjs && node scripts/check_composer_stop.mjs && node scripts/check_stop_states.mjs && node scripts/check_file_drop.mjs && node scripts/check_live_replies.mjs && node scripts/check_automation_badges.mjs && node scripts/check_automation_markdown.mjs && node scripts/check_present_interaction.mjs && node scripts/check_workspace_browser.mjs && node scripts/check_approval_sync.mjs && node scripts/check_responsive.mjs && node scripts/check_secure_context.mjs && node scripts/check_docs_assistant.mjs && node scripts/check_docs_voice.mjs && node scripts/check_tool_sandbox.mjs && node scripts/check_chat_surface.mjs && node scripts/check_chat_open_at.mjs && node scripts/check_automation_chat.mjs && node scripts/check_automation_view.mjs && node scripts/check_chat_jump.mjs && node scripts/check_chat_errors.mjs && node scripts/check_chat_unsent.mjs && node scripts/check_mentions.mjs && node scripts/check_notices.mjs && node scripts/check_docs_panel.mjs && node scripts/check_session_policy.mjs && node scripts/check_replay_view.mjs && node scripts/check_replay_view_session.mjs && node scripts/check_replay_turn_gaps.mjs && node scripts/check_polish.mjs && node scripts/check_voice_playback.mjs && node scripts/check_message_footer.mjs && node scripts/check_read_aloud.mjs && node scripts/check_avatar_conversation.mjs && node scripts/check_chat_defaults.mjs && tsc -p scripts/types/tsconfig.json"
   },
   "peerDependencies": {
-    "@abstractframework/ui-kit": "^0.9.28",
+    "@abstractframework/ui-kit": "^0.9.33",
     "react": "^18.0.0",
     "react-dom": "^18.0.0"
   },
   "devDependencies": {
-    "@abstractframework/ui-kit": "^0.9.28",
+    "@abstractframework/ui-kit": "^0.9.33",
     "@types/react": "^18.2.48",
     "@types/react-dom": "^18.2.18",
     "react": "^18.0.0",
@@ -17745,6 +17778,7 @@ export {
 } from "./automation_chat.js";
 export {
   RunContextBody,
+  RUN_CONTEXT_ID_LABEL,
   RunContextDialog,
   carriedMessage,
   runContextSummarySentence,
@@ -17756,6 +17790,8 @@ export {
   type RunContextSummary,
   type RunContextTarget,
 } from "./run_context.js";
+export { RovingToolbar, rovingIndex } from "./roving_toolbar.js";
+export { AutomationView, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
 export { presentInteraction, type InteractionController, type PresentInteractionOptions } from "./present_interaction.js";
 export {
   WorkspaceBrowser,
@@ -17823,7 +17859,7 @@ export {
   type ComposerAttachmentState,
   type UseAttachmentUploadsOptions,
 } from "./attachment_uploads.js";
-export type { ChatSteer, ChatSteerMode, ChatSteerResult, ChatToolbar } from "./workflow_chat.js";
+export type { ChatSendOutcome, ChatSteer, ChatSteerMode, ChatSteerResult, ChatToolbar, WorkflowChatSend } from "./workflow_chat.js";
 export { chatMediaFromArtifact, chatMediaForArtifacts } from "./chat_media.js";
 export type { ResolvedArtifact } from "./workflow_runtime.js";
 export { fileRawLink, isLocalObjectUrl, objectUrlRawLinkSafe } from "./chat_media.js";
@@ -19068,7 +19104,10 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       {has_bar ? (
         // One slim line at the top of the thread, sticky: reachable without scrolling the history
         // (the errors are spread over all of it), it also says why a thread looks emptier than it is.
-        <div ref={bar_ref} className="pc-chat-errors" data-errors={show_errors ? "shown" : "hidden"}>
+        // Its own opaque band across the thread (the thread's background), the pill centred in it:
+        // while stuck at the top nothing reads through or beside it.
+        <div ref={bar_ref} className="pc-chat-errors-band">
+        <div className="pc-chat-errors" data-errors={show_errors ? "shown" : "hidden"}>
           <span id={bar_label_id} className="pc-chat-errors__label" aria-live="polite">
             {chatErrorsLabel(errors.count, show_errors, error_words, errors.unread)}
             {/* Under the label only: it covers no control (the Show button keeps every pixel). */}
@@ -19077,6 +19116,7 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
           <button type="button" className="pc-chat-errors__button" data-action="toggle-errors" aria-expanded={show_errors} aria-describedby={bar_label_id} onClick={toggle_errors}>
             {show_errors ? error_words.hide : error_words.show}
           </button>
+        </div>
         </div>
       ) : null}
       {earlier ? (
@@ -26791,6 +26831,70 @@ repository tag (the private root `package.json` version) and lists the package v
 ships.
 
 ## Unreleased
+
+## 0.10.28 - 2026-12-13
+
+Packages: `@abstractframework/panel-chat` 0.9.18 (from 0.9.17) and `@abstractframework/ui-kit` 0.9.33 (from 0.9.32).
+Other packages retain their versions.
+panel-chat 0.9.18 needs ui-kit `^0.9.33` (peer dependency): `AutomationView` relies on the one-row chips; upgrade them together.
+
+Host notes:
+- AbstractCode web `automation_page.test.tsx` (~105) matches the task footer's tag by regex: it now carries
+  `role="toolbar" aria-label=… data-roving` when the run has actions (Context or `renderRunActions`).
+- Assistant web overrides `.aa-chat .pc-chat-item { max-width: 96% }`: it keeps a sideways scroll with a long
+  message until it removes that rule or adds `var(--pc-item-room, 100%)` to its `min()`.
+- Bubbles are up to 19 px narrower than in 0.9.17 (38 px in a host without a border-box reset): they are now
+  border-box and leave the jump buttons' gutter.
+
+What each host removes: its own automation page layout (AbstractCode web's `automationHeaderCompact` and
+`code-auto-top` / `code-auto-compact` rules; Observer's and Assistant web's short-pane chip rows and page
+sizing) in favour of `AutomationView`; its own "Not sent" note or banner for push-to-talk / dictation in favour of
+`sendRef`.
+
+### Added
+
+- **`AutomationView`: one automation's page, the same in every app.** The header card (and the host's facts)
+  above, the runs below as the page's one scroll surface, keeping at least 55% of the height at any size: the full
+  header stays only while it leaves them that much (`automationHeaderCompact`, measured on the view, no viewport
+  breakpoint); otherwise the header is one row (the host's `start`, the title, the state and **Controls**) and
+  Controls opens the full card over the runs (`aria-expanded`; focus goes into the card, stays there, and comes
+  back; Escape closes Archive's confirmation first, then the card; a click outside or "Hide controls" closes it;
+  the card is bounded by the view). In compact mode the row is one line: the title and a long `start` give way and
+  the host's `notes` move into the card. The chat is not remounted per automation (a "Not sent" talk message
+  survives a round trip). Nothing above the thread scrolls. On a short pane (under 600 px) the chips are one
+  swipeable row and the composer starts at one line (`AutomationChat` / `WorkflowChat` `composerRows`). Slots:
+  `start`, `notes`, `facts`. (Lifted from AbstractCode web's page.)
+
+- **A host's own send through the chat**: `WorkflowChat` `sendRef` receives `send(text, {mentions?})`, for
+  push-to-talk and dictation that sends at once. It goes through `onSend` (or the steer) like the composer's Send,
+  so a failure is the same "Not sent" message with Retry / Edit / Delete, kept with its conversation and never
+  duplicated; a pending send is not a failure; a stopped one, or one the chat cannot make now (a busy run, another
+  send in flight), puts the words in the message box. It resolves with what happened (`ChatSendOutcome`: `sent`,
+  `failed`, `stopped`, `held`, `partial`, `moved`). Words are never lost or misplaced: in the Avatar view a failed
+  send puts them in the box; a send stopped after the person went to another conversation resolves `moved` and
+  writes nothing there; a host send asked while another send is in flight waits for it instead of joining the box;
+  the same words asked twice at once are one send; mentions are dropped while `mentionsUnavailable` (as for the
+  composer); a send pending when the chat unmounts resolves `stopped` or `failed` (never `sent`) and no box holds
+  its words: the host keeps them. Hosts can drop their own "Not sent" note for that path.
+- **An automation's attempts and run id are back**: a failed run retried reads "Failed after 3 attempts"; a
+  completed one "Run #40 · on schedule · completed after 2 attempts" in its task footer. The run line's tooltip is
+  the run id, and the Context dialog shows it as text to copy ("Run id").
+
+### Changed
+
+- **The hidden-errors line has its own band**: an opaque strip across the thread (`--pc-thread-bg`, default the
+  page background) with the pill centred in it, so no message text shows through or beside it while it is stuck at
+  the top.
+- **A long message never makes the conversation scroll sideways**: bubbles are border-box and capped by the room
+  the thread leaves after the jump buttons' gutter (`--pc-item-room`).
+- **Header chips on touch**: wrapped rows keep 8 px between their 44 px touch rows; `AutomationHeaderCard`
+  `chipRow="scroll"` puts them on one swipeable row (what `AutomationView` asks for on a short pane).
+- **One tab stop per run footer**: an automation run's footer actions (Context and the host's
+  `renderRunActions`) and its answer's extras are each one toolbar (a line with no action stays a plain line; keys
+  inside an opened disclosure stay there); a run in progress on a later attempt says "attempt 2": Tab reaches it once, the arrow keys (Home / End)
+  move inside (`RovingToolbar`, the kit's one-stop pattern).
+- **Retry's reason says the actual cause**: a disabled Retry gives the host's own words (`busyLabel` while busy,
+  `blockedNotice` when blocked), so a conversation still being read says so instead of "wait for the run".
 
 ## 0.10.27 - 2026-12-13
 

@@ -43,7 +43,9 @@
  *   --info
  *   --info-border
  *   --info-subtle
+ *   --pc-item-room
  *   --pc-jump-gutter   (NO fallback — theme.css required)
+ *   --pc-thread-bg
  *   --radius-md
  *   --radius-sm
  *   --reading-max
@@ -68,7 +70,7 @@
  *   --warning-subtle
  *   --warning-text
  *
- * CLASS SET (151): pc-author-mark, pc-author-mark--agent, pc-author-mark--orb, pc-author-mark--person, pc-author-mark--plain, pc-auto-foot, pc-auto-foot--sent, pc-auto-foot__action, pc-auto-foot__new, pc-auto-foot__sent-body, pc-auto-foot__sent-message, pc-automation-chat__empty, pc-chat-attachment-chip, pc-chat-attachment-name, pc-chat-attachment-target, pc-chat-attachment-target--client, pc-chat-attachment-target--repo, pc-chat-attachment-target--server, pc-chat-attachments, pc-chat-author-kind, pc-chat-avatar, pc-chat-body, pc-chat-earlier, pc-chat-earlier__button, pc-chat-errors, pc-chat-errors__button, pc-chat-errors__label, pc-chat-errors__marker, pc-chat-footer, pc-chat-header, pc-chat-header-actions, pc-chat-header-spacer, pc-chat-hint, pc-chat-hint--error, pc-chat-hint--warn, pc-chat-icon-btn, pc-chat-icon-btn--copied, pc-chat-icon-btn--failed, pc-chat-item, pc-chat-item--assistant, pc-chat-item--error, pc-chat-item--report_bug, pc-chat-item--report_feature, pc-chat-item--status, pc-chat-item--unsent, pc-chat-item--user, pc-chat-item--warn, pc-chat-jump, pc-chat-jump__button, pc-chat-jump__stack, pc-chat-jump__up, pc-chat-live-caption, pc-chat-live-dot, pc-chat-live-indicator, pc-chat-media, pc-chat-media__audio, pc-chat-media__caption, pc-chat-media__error, pc-chat-media__file-name, pc-chat-media__file-open, pc-chat-media__file-row, pc-chat-media__file-size, pc-chat-media__image, pc-chat-media__item, pc-chat-media__item--file, pc-chat-media__link, pc-chat-media__transcript, pc-chat-media__transcript-text, pc-chat-media__video, pc-chat-notice, pc-chat-notice--private, pc-chat-notice--staged, pc-chat-notice-pop, pc-chat-notice-pop__close, pc-chat-notice-pop__head, pc-chat-notice-pop__note, pc-chat-notice-pop__text, pc-chat-notice-pop__title, pc-chat-notice__kind, pc-chat-notice__label, pc-chat-notice__staged, pc-chat-notices, pc-chat-notices__row, pc-chat-role, pc-chat-speak-spinner, pc-chat-stat, pc-chat-stat--clickable, pc-chat-stat--detail, pc-chat-stat-icon, pc-chat-stat-label, pc-chat-stats, pc-chat-thinking, pc-chat-thinking-body, pc-chat-thread, pc-chat-time, pc-chat-unsent, pc-chat-unsent__actions, pc-chat-unsent__button, pc-chat-unsent__button--retry, pc-chat-unsent__reason, pc-chat-unsent__state, pc-chat-working, pc-md, pc-stat-detail, pc-stat-detail-foot, pc-stat-detail-head, pc-stat-detail-heading, pc-stat-detail-headline, pc-stat-detail-hint, pc-stat-detail-note, pc-stat-detail-rows, pc-stat-detail-section, pc-stat-detail-table, pc-stat-detail-title, pc-stat-detail-value, pc-stat-detail-value--absent, pc-tool-activity, pc-tool-activity--completed, pc-tool-activity--failed, pc-tool-activity--running, pc-tool-activity--waiting, pc-tool-activity__chevron, pc-tool-activity__detail, pc-tool-activity__detail-heading, pc-tool-activity__duration, pc-tool-activity__error, pc-tool-activity__key, pc-tool-activity__output, pc-tool-activity__parameters, pc-tool-activity__policy, pc-tool-activity__policy-line, pc-tool-activity__preview, pc-tool-activity__state-icon, pc-tool-activity__status, pc-tool-activity__summary, pc-tool-group, pc-tool-group__completed, pc-tool-group__failed, pc-tool-group__heading, pc-tool-group__notes, pc-tool-group__policy, pc-tool-group__running, pc-tool-group__waiting, pc-tool-sandbox, pc-tool-sandbox__builtin, pc-tool-sandbox__line, pc-tool-sandbox__mode, pc-tool-sandbox__rows, pc-tool-stack, pc-working-dots, pc-working-dots__dot
+ * CLASS SET (153): pc-author-mark, pc-author-mark--agent, pc-author-mark--orb, pc-author-mark--person, pc-author-mark--plain, pc-auto-foot, pc-auto-foot--sent, pc-auto-foot-group, pc-auto-foot__action, pc-auto-foot__new, pc-auto-foot__sent-body, pc-auto-foot__sent-message, pc-automation-chat__empty, pc-chat-attachment-chip, pc-chat-attachment-name, pc-chat-attachment-target, pc-chat-attachment-target--client, pc-chat-attachment-target--repo, pc-chat-attachment-target--server, pc-chat-attachments, pc-chat-author-kind, pc-chat-avatar, pc-chat-body, pc-chat-earlier, pc-chat-earlier__button, pc-chat-errors, pc-chat-errors-band, pc-chat-errors__button, pc-chat-errors__label, pc-chat-errors__marker, pc-chat-footer, pc-chat-header, pc-chat-header-actions, pc-chat-header-spacer, pc-chat-hint, pc-chat-hint--error, pc-chat-hint--warn, pc-chat-icon-btn, pc-chat-icon-btn--copied, pc-chat-icon-btn--failed, pc-chat-item, pc-chat-item--assistant, pc-chat-item--error, pc-chat-item--report_bug, pc-chat-item--report_feature, pc-chat-item--status, pc-chat-item--unsent, pc-chat-item--user, pc-chat-item--warn, pc-chat-jump, pc-chat-jump__button, pc-chat-jump__stack, pc-chat-jump__up, pc-chat-live-caption, pc-chat-live-dot, pc-chat-live-indicator, pc-chat-media, pc-chat-media__audio, pc-chat-media__caption, pc-chat-media__error, pc-chat-media__file-name, pc-chat-media__file-open, pc-chat-media__file-row, pc-chat-media__file-size, pc-chat-media__image, pc-chat-media__item, pc-chat-media__item--file, pc-chat-media__link, pc-chat-media__transcript, pc-chat-media__transcript-text, pc-chat-media__video, pc-chat-notice, pc-chat-notice--private, pc-chat-notice--staged, pc-chat-notice-pop, pc-chat-notice-pop__close, pc-chat-notice-pop__head, pc-chat-notice-pop__note, pc-chat-notice-pop__text, pc-chat-notice-pop__title, pc-chat-notice__kind, pc-chat-notice__label, pc-chat-notice__staged, pc-chat-notices, pc-chat-notices__row, pc-chat-role, pc-chat-speak-spinner, pc-chat-stat, pc-chat-stat--clickable, pc-chat-stat--detail, pc-chat-stat-icon, pc-chat-stat-label, pc-chat-stats, pc-chat-thinking, pc-chat-thinking-body, pc-chat-thread, pc-chat-time, pc-chat-unsent, pc-chat-unsent__actions, pc-chat-unsent__button, pc-chat-unsent__button--retry, pc-chat-unsent__reason, pc-chat-unsent__state, pc-chat-working, pc-md, pc-stat-detail, pc-stat-detail-foot, pc-stat-detail-head, pc-stat-detail-heading, pc-stat-detail-headline, pc-stat-detail-hint, pc-stat-detail-note, pc-stat-detail-rows, pc-stat-detail-section, pc-stat-detail-table, pc-stat-detail-title, pc-stat-detail-value, pc-stat-detail-value--absent, pc-tool-activity, pc-tool-activity--completed, pc-tool-activity--failed, pc-tool-activity--running, pc-tool-activity--waiting, pc-tool-activity__chevron, pc-tool-activity__detail, pc-tool-activity__detail-heading, pc-tool-activity__duration, pc-tool-activity__error, pc-tool-activity__key, pc-tool-activity__output, pc-tool-activity__parameters, pc-tool-activity__policy, pc-tool-activity__policy-line, pc-tool-activity__preview, pc-tool-activity__state-icon, pc-tool-activity__status, pc-tool-activity__summary, pc-tool-group, pc-tool-group__completed, pc-tool-group__failed, pc-tool-group__heading, pc-tool-group__notes, pc-tool-group__policy, pc-tool-group__running, pc-tool-group__waiting, pc-tool-sandbox, pc-tool-sandbox__builtin, pc-tool-sandbox__line, pc-tool-sandbox__mode, pc-tool-sandbox__rows, pc-tool-stack, pc-working-dots, pc-working-dots__dot
  */
 
 .pc-chat-thread {
@@ -107,12 +109,15 @@
   border: 1px solid var(--ui-border-1, rgba(255, 255, 255, 0.10));
   background: var(--bg-card, var(--ui-surface-1, rgba(0, 0, 0, 0.18)));
   padding: 16px 18px;
-  max-width: min(96%, var(--reading-max, 86ch));
+  /* Border-box, and never wider than the room the thread leaves (--pc-item-room: the width less the
+   * jump buttons' gutter): a long message never makes the conversation scroll sideways. */
+  box-sizing: border-box;
+  max-width: min(96%, var(--reading-max, 86ch), var(--pc-item-room, 100%));
 }
 
 .pc-chat-item--user {
   align-self: flex-end;
-  max-width: min(85%, var(--reading-max, 86ch));
+  max-width: min(85%, var(--reading-max, 86ch), var(--pc-item-room, 100%));
   background: var(--info-subtle, rgba(96, 165, 250, 0.10));
   border-color: transparent;
   border-bottom-right-radius: 7px;
@@ -720,7 +725,7 @@
 }
 @container pc-thread (min-width: 480px) {
   /* The gutter is on the side the buttons are (inline end, right-to-left included). */
-  .pc-chat-thread > :not(.pc-chat-jump) { margin-inline-end: var(--pc-jump-gutter); }
+  .pc-chat-thread > :not(.pc-chat-jump):not(.pc-chat-errors-band) { margin-inline-end: var(--pc-jump-gutter); --pc-item-room: calc(100% - var(--pc-jump-gutter)); }
   /* An empty thread (a welcome screen) keeps its centre: the gutter on both sides. */
   .pc-chat-thread[data-empty] > :not(.pc-chat-jump) { margin-inline-start: var(--pc-jump-gutter); }
 }
@@ -830,16 +835,24 @@
 
 /* Hidden errors (operator 2026-12-13): ONE slim line at the top of the thread, sticky so it is
  * reachable without scrolling the history: "28 failed runs hidden · Show". */
-.pc-chat-errors {
+.pc-chat-errors-band {
   position: sticky;
   top: 0;
   z-index: 2;
   flex: none;
-  align-self: center;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+  /* The thread's own background (a host whose thread sits on another surface sets --pc-thread-bg). */
+  background: var(--pc-thread-bg, var(--bg-primary));
+}
+.pc-chat-errors {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: calc(100% - var(--pc-jump-gutter, 0px));
+  max-width: 100%;
   box-sizing: border-box;
   padding: 2px 2px 2px 12px;
   border: 1px solid var(--ui-border-1);
@@ -916,6 +929,9 @@
 @media (pointer: coarse) {
   .pc-chat-unsent__button { min-height: var(--tap-min, 44px); }
 }
+
+/* An automation answer's extras as one keyboard stop (RovingToolbar): no box of its own. */
+.pc-auto-foot-group { display: contents; }
 
 /* An automation run's per-message extras (`AutomationChat`), in the card's footer: one small,
  * quiet line, never a frame. */
