@@ -319,6 +319,160 @@ const submit = async (t) => {
   check("bare ChatThread: Not sent with the host's Retry", html.includes(">Not sent</strong>") && html.includes('data-action="retry-send"') && retried === null);
 }
 
+// --- the host's own send through the chat (sendRef: push-to-talk, dictation with auto-send) ----------
+{
+  const sendRef = { current: null };
+  const drafts = [];
+  let mode = "fail";
+  let release;
+  const sent = [];
+  const t = mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange: (d) => drafts.push(d), conversationKey: "s", sendRef, mentionCandidates: async () => [],
+    onSend: (text, ctx) => { sent.push([text, ctx.mentions]); if (mode === "fail") return Promise.reject(new Error("offline")); if (mode === "stop") return Promise.reject(new DOMException("Stopped", "AbortError")); if (mode === "pending") return new Promise((r) => (release = r)); return Promise.resolve(); } });
+  check("sendRef: the chat puts its send there", typeof sendRef.current === "function");
+  let outcome = await sendRef.current("What did I say?");
+  t.render();
+  check("sendRef: a failure is the same Not-sent message (through onSend)", outcome === "failed" && sent[0][0] === "What did I say?" && unsentOf(t)[0]?.content === "What did I say?", outcome);
+  act(t).onRetryUnsent(unsentOf(t)[0]);
+  await t.settle();
+  check("sendRef: its Retry goes through onSend again", sent.length === 2 && sent[1][0] === "What did I say?");
+  act(t).onDiscardUnsent(unsentOf(t)[0]);
+  t.render();
+  // Words typed before speaking: the box held the start of the message; on failure it is emptied (no copy twice).
+  t.rerender({ draft: "Typed first" });
+  outcome = await sendRef.current("Typed first\nthen spoken");
+  t.render();
+  check("sendRef: the box that held the message's start is emptied on failure", outcome === "failed" && drafts.at(-1) === "" && unsentOf(t).length === 1);
+  act(t).onDiscardUnsent(unsentOf(t)[0]);
+  t.rerender({ draft: "" });
+  mode = "stop";
+  outcome = await sendRef.current("Stop me");
+  t.render();
+  check("sendRef: stopped (AbortError) → the words in the box, no Not-sent message", outcome === "stopped" && drafts.at(-1) === "Stop me" && unsentOf(t).length === 0, [outcome, drafts.at(-1)]);
+  t.rerender({ draft: "" });
+  mode = "pending";
+  const pending = sendRef.current("Wait for me");
+  await t.settle();
+  check("sendRef: a pending send is not a failure", unsentOf(t).length === 0 && find(t.tree, (n) => n.type === ChatComposer).props.busy === true);
+  release();
+  check("sendRef: then sent", (await pending) === "sent" && unsentOf(t).length === 0);
+  const before = sent.length;
+  t.rerender({ busy: true });
+  outcome = await sendRef.current("While busy");
+  check("sendRef: the chat cannot send now (busy) → held: the words in the box, onSend not called", outcome === "held" && sent.length === before && drafts.at(-1) === "While busy");
+  t.rerender({ busy: false, draft: "" });
+  mode = "ok";
+  outcome = await sendRef.current("With a name", { mentions: [{ id: "castor", name: "Castor", kind: "entity", index: 0, start: 0 }] });
+  check("sendRef: the mentions given ride the send", outcome === "sent" && sent.at(-1)[1].length === 1);
+  t.unmount();
+  check("sendRef: cleared when the chat goes", sendRef.current === null);
+}
+{
+  // The Retry reason comes from the actual cause, in the host's words.
+  const t = mount(WorkflowChat, { messages: [hello], draft: "hi", onDraftChange() {}, conversationKey: "s", onSend: async () => { throw new Error("offline"); } });
+  await submit(t);
+  t.rerender({ busy: true, busyLabel: "Reading this conversation…" });
+  check("reason: a host that is reading says so (held, not refused)", act(t).unsentDisabled(unsentOf(t)[0]) === "Reading this conversation…");
+  t.rerender({ busy: false, busyLabel: undefined, blockedNotice: "Sign in again to send." });
+  check("reason: a blocked chat says the host's notice", act(t).unsentDisabled(unsentOf(t)[0]) === "Sign in again to send.");
+}
+
+// --- sendRef: words never lost or misplaced (0.9.18 review) ------------------------------------------
+{
+  const call = (ref, ...args) => (typeof ref.current === "function" ? ref.current(...args) : Promise.resolve("no sendRef"));
+  // Avatar view: no thread; a failed host send puts its words in the box ("Try again" resends them).
+  {
+    const ref = { current: null };
+    const drafts = [];
+    const t = mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange: (d) => drafts.push(d), conversationKey: "s", sendRef: ref, avatarConversation: { avatar: null }, onSend: async () => { throw new Error("offline"); } });
+    const out = await call(ref, "Spoken in the avatar view");
+    t.render();
+    check("avatar: a failed host send puts the words in the box", out === "failed" && drafts.at(-1) === "Spoken in the avatar view", [out, drafts]);
+  }
+  // Pending at unmount, then failing: "failed", never "sent".
+  {
+    const ref = { current: null };
+    let reject;
+    const t = mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange() {}, conversationKey: "s", sendRef: ref, onSend: () => new Promise((_r, j) => (reject = j)) });
+    const p = call(ref, "Pending at unmount");
+    await t.settle();
+    t.unmount();
+    reject(new Error("offline"));
+    const out = await p;
+    check("unmount: a pending send never resolves sent (stopped: the chat aborts it, or failed)", out === "stopped" || out === "failed", out);
+  }
+  // A steer pending at unmount that fails (no abort on that route): failed; a send captured before
+  // unmount and called after: stopped, never sent.
+  {
+    const ref = { current: null };
+    let reject;
+    const t = mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange() {}, conversationKey: "s", sendRef: ref, busy: true, steer: { onSteer: () => new Promise((_r, j) => (reject = j)) }, onSend: async () => {} });
+    const send = ref.current;
+    const p = call(ref, "Guide it");
+    await t.settle();
+    t.unmount();
+    reject(new Error("offline"));
+    check("unmount: a pending steer that fails resolves failed", (await p) === "failed");
+    check("unmount: a send function called after unmount resolves stopped", (await send("late")) === "stopped");
+  }
+  // Stopped after the person went to another conversation: "moved", the other box untouched.
+  {
+    const ref = { current: null };
+    const drafts = [];
+    let reject;
+    const t = mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange: (d) => drafts.push(d), conversationKey: "s1", sendRef: ref, onSend: () => new Promise((_r, j) => (reject = j)) });
+    const p = call(ref, "Asked in s1");
+    await t.settle();
+    t.rerender({ conversationKey: "s2", messages: [] });
+    reject(new DOMException("Stopped", "AbortError"));
+    check("moved: stopped in another conversation → moved, nothing written in its box", (await p) === "moved" && !drafts.includes("Asked in s1"));
+  }
+  // A host send while the composer's send is in flight waits for it; never joins the box.
+  {
+    const ref = { current: null };
+    const drafts = [];
+    const sent = [];
+    let releaseFirst;
+    const t = mount(WorkflowChat, { messages: [hello], draft: "typed message", onDraftChange: (d) => drafts.push(d), conversationKey: "s", sendRef: ref,
+      onSend: (text) => { sent.push(text); return sent.length === 1 ? new Promise((r) => (releaseFirst = r)) : Promise.resolve(); } });
+    await submit(t);
+    const p = call(ref, "spoken words");
+    await t.settle();
+    check("in flight: the host send waits (one onSend so far, nothing appended to the box)", sent.length === 1 && !drafts.some((d) => String(d).includes("spoken words")));
+    t.rerender({ draft: "" });
+    releaseFirst();
+    check("in flight: then it goes", (await p) === "sent" && sent.at(-1) === "spoken words", sent);
+  }
+  // The same words twice at once: one send.
+  {
+    const ref = { current: null };
+    const sent = [];
+    let release;
+    mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange() {}, conversationKey: "s", sendRef: ref, onSend: (text) => { sent.push(text); return new Promise((r) => (release = r)); } });
+    const a = call(ref, "twice");
+    const b = call(ref, "twice");
+    await Promise.resolve();
+    release?.();
+    check("duplicate: the same words asked twice while sending are one send", (await a) === "sent" && (await b) === "sent" && sent.length === 1, sent);
+  }
+  // Mentions while mentions are unavailable: dropped, as for the composer.
+  {
+    const ref = { current: null };
+    const got = [];
+    mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange() {}, conversationKey: "s", sendRef: ref, mentionCandidates: async () => [], mentionsUnavailable: "Not on this gateway.", onSend: async (_t, ctx) => void got.push(ctx.mentions) });
+    await call(ref, "@Castor hi", { mentions: [{ id: "castor", name: "Castor", kind: "entity", index: 0, start: 0 }] });
+    check("mentions unavailable: a host send carries none", got.length === 1 && got[0].length === 0);
+  }
+  // An attachment not attached yet: the host send is held (words in the box), never bypasses the block.
+  {
+    const ref = { current: null };
+    const drafts = [];
+    let sends = 0;
+    mount(WorkflowChat, { messages: [hello], draft: "", onDraftChange: (d) => drafts.push(d), conversationKey: "s", sendRef: ref, attachmentItems: [{ id: "1", name: "a.png", state: "uploading" }], onSend: async () => void (sends += 1) });
+    const out = await call(ref, "With the picture");
+    check("attachment block: a host send is held, the words in the box, nothing sent", out === "held" && sends === 0 && drafts.at(-1) === "With the picture", [out, sends]);
+  }
+}
+
 if (failures) {
   console.error(`check_chat_unsent: ${failures} of ${checks} checks FAILED`);
   process.exit(1);

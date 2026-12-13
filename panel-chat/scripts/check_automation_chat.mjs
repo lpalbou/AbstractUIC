@@ -147,7 +147,7 @@ const html = (extra = {}) => renderToStaticMarkup(h(AutomationChat, { summary, o
   check("markup: the shared chat (WorkflowChat), the run cards are chat message cards", plain.startsWith('<section class="pc-workflow-chat pc-automation-chat"') && (plain.match(/class="pc-chat-item pc-chat-item--user"/g) || []).length === 7);
   check("markup: nothing above the thread without the host's header", !plain.includes("pc-workflow-chat__header"));
   check("markup: no text starts with the frame line", !plain.includes("[Trigger"));
-  check("markup: the task's footer: Run #1 · on schedule", plain.includes('data-foot="task" data-run-id="run-1" data-run-index="1"><span class="pc-auto-foot__run">Run #1 · on schedule</span>'));
+  check("markup: the task's footer: Run #1 · on schedule", /data-foot="task" data-run-id="run-1" data-run-index="1"[^>]*><span class="pc-auto-foot__run" title="run-1">Run #1 · on schedule<\/span>/.test(plain));
   check("markup: no Context without the host's reader", !plain.includes('data-action="open-context"'));
   check("markup: Context in every task's footer with the reader", (html({ readRunContext: { input_data: async () => ({}), run: async () => ({}) } }).match(/data-action="open-context"/g) || []).length === 7);
   check("markup: the unseen answer says New in its footer, once", (plain.match(/class="pc-auto-foot__new" data-unseen="7"/g) || []).length === 1 && (plain.match(/pc-auto-foot__new/g) || []).length === 1);
@@ -299,6 +299,31 @@ function surface(count, { rowHeight = 200, clientHeight = 300 } = {}) {
   t.render();
   await t.settle();
   check("inputs: Show reads them", read(2) && read(3), reads);
+}
+
+// --- attempts, the run id, one tab stop per footer (0.9.18) -----------------------------------------
+{
+  const retried = [row(1, { attempts: 2 }), row(2, { status: "failed", attempts: 3, answer: "", failure: { reason_code: "x", message: "Broke." } }), row(3)];
+  const msgs = automationChatMessages(retried);
+  check("attempts: a failed run retried says how many times in its title", msgs.find((m) => m.id === "run:run-2")?.title === "Failed after 3 attempts", msgs.find((m) => m.id === "run:run-2")?.title);
+  check("attempts: a failed run tried once says Failed", automationChatMessages([row(4, { status: "failed", answer: "", failure: { reason_code: "x", message: "x" } }), row(5)]).find((m) => m.id === "run:run-4")?.title === "Failed");
+  const html = renderToStaticMarkup(h(AutomationChat, { summary, occurrences: retried, showErrors: true, readRunContext: { input_data: async () => ({}), run: async () => ({}) } }));
+  check("attempts: a completed run retried says so in its task footer", /Run #1 · on schedule · completed after 2 attempts/.test(html));
+  check("attempts: once is not said", !/Run #3[^<]*attempt/.test(html));
+  check("run id: the run line's tooltip", html.includes('title="run-2"'));
+  check("keyboard: each run footer is ONE toolbar (one tab stop, arrows inside)", (html.match(/data-foot="task"[^>]*role="toolbar"/g) || []).length === 3);
+  const { rovingIndex } = await import(join(here, "..", "dist", "roving_toolbar.js"));
+  check("keyboard: arrows move and wrap, Home / End, other keys nothing", rovingIndex(3, 0, "ArrowRight") === 1 && rovingIndex(3, 2, "ArrowRight") === 0 && rovingIndex(3, 0, "ArrowLeft") === 2 && rovingIndex(3, 1, "Home") === 0 && rovingIndex(3, 0, "End") === 2 && rovingIndex(3, 0, "Tab") === null && rovingIndex(0, 0, "ArrowRight") === null);
+  const ctx = await import(join(here, "..", "dist", "run_context.js"));
+  const body = renderToStaticMarkup(h(ctx.RunContextBody, { runId: "run-2", state: { status: "ready", data: ctx.runContextView({}, {}, "") } }));
+  check("run id: in the Context dialog as selectable text", body.includes('data-fact="run-id"') && body.includes("<code>run-2</code>"));
+}
+
+{
+  const plain2 = renderToStaticMarkup(h(AutomationChat, { summary, occurrences: [row(1), row(2, { status: "running", attempts: 2, finished_at: undefined, answer: "" })] }));
+  check("no action: the run line is a plain line, not a toolbar", !/data-foot="task"[^>]*role="toolbar"/.test(plain2));
+  check("a run in progress on its second attempt says so", /Run #2[^<]*attempt 2/.test(plain2));
+  check("no empty title", !plain2.includes('title=""'));
 }
 
 if (failures) {

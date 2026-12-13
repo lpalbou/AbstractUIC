@@ -82,7 +82,7 @@ flowchart LR
     MEM["@abstractframework/monitor-memory"]
   end
 
-  CHAT -->|"peer dep ^0.9.28<br/>(Icon, AfFileViewer, AfDrawer, drawer-system panels,<br/>ActivityAvatar, session tool-policy client types)"| UIKIT
+  CHAT -->|"peer dep ^0.9.33<br/>(Icon, AfFileViewer, AfDrawer, drawer-system panels,<br/>ActivityAvatar, session tool-policy client types)"| UIKIT
   AMX -->|"peer dep"| ReactFlow["reactflow (peer dependency)"]
   FLOW -->|"peer dep"| React["react / react-dom (peer dependency)"]
   CHAT -->|"peer dep"| React

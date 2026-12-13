@@ -726,6 +726,8 @@
 /* WorkflowChat: host-controlled workflow transcript and waits. All colors
  * route through ui-kit theme tokens so this surface inherits app themes. */
 .pc-workflow-chat {
+  /* The thread's background, for the errors line's band. */
+  --pc-thread-bg: var(--ui-surface-0, var(--bg-primary));
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1116,12 +1118,15 @@
   border: 1px solid var(--ui-border-1, rgba(255, 255, 255, 0.10));
   background: var(--bg-card, var(--ui-surface-1, rgba(0, 0, 0, 0.18)));
   padding: 16px 18px;
-  max-width: min(96%, var(--reading-max, 86ch));
+  /* Border-box, and never wider than the room the thread leaves (--pc-item-room: the width less the
+   * jump buttons' gutter): a long message never makes the conversation scroll sideways. */
+  box-sizing: border-box;
+  max-width: min(96%, var(--reading-max, 86ch), var(--pc-item-room, 100%));
 }
 
 .pc-chat-item--user {
   align-self: flex-end;
-  max-width: min(85%, var(--reading-max, 86ch));
+  max-width: min(85%, var(--reading-max, 86ch), var(--pc-item-room, 100%));
   background: var(--info-subtle, rgba(96, 165, 250, 0.10));
   border-color: transparent;
   border-bottom-right-radius: 7px;
@@ -1729,7 +1734,7 @@
 }
 @container pc-thread (min-width: 480px) {
   /* The gutter is on the side the buttons are (inline end, right-to-left included). */
-  .pc-chat-thread > :not(.pc-chat-jump) { margin-inline-end: var(--pc-jump-gutter); }
+  .pc-chat-thread > :not(.pc-chat-jump):not(.pc-chat-errors-band) { margin-inline-end: var(--pc-jump-gutter); --pc-item-room: calc(100% - var(--pc-jump-gutter)); }
   /* An empty thread (a welcome screen) keeps its centre: the gutter on both sides. */
   .pc-chat-thread[data-empty] > :not(.pc-chat-jump) { margin-inline-start: var(--pc-jump-gutter); }
 }
@@ -1839,16 +1844,24 @@
 
 /* Hidden errors (operator 2026-12-13): ONE slim line at the top of the thread, sticky so it is
  * reachable without scrolling the history: "28 failed runs hidden · Show". */
-.pc-chat-errors {
+.pc-chat-errors-band {
   position: sticky;
   top: 0;
   z-index: 2;
   flex: none;
-  align-self: center;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+  /* The thread's own background (a host whose thread sits on another surface sets --pc-thread-bg). */
+  background: var(--pc-thread-bg, var(--bg-primary));
+}
+.pc-chat-errors {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: calc(100% - var(--pc-jump-gutter, 0px));
+  max-width: 100%;
   box-sizing: border-box;
   padding: 2px 2px 2px 12px;
   border: 1px solid var(--ui-border-1);
@@ -1925,6 +1938,9 @@
 @media (pointer: coarse) {
   .pc-chat-unsent__button { min-height: var(--tap-min, 44px); }
 }
+
+/* An automation answer's extras as one keyboard stop (RovingToolbar): no box of its own. */
+.pc-auto-foot-group { display: contents; }
 
 /* An automation run's per-message extras (`AutomationChat`), in the card's footer: one small,
  * quiet line, never a frame. */
@@ -2910,8 +2926,9 @@ button.pc-ws__name:hover {
 }
 
 .pc-docs-assistant .pc-chat-item--user {
+  /* (the room the thread leaves applies here too) */
   align-self: flex-end;
-  max-width: 85%;
+  max-width: min(85%, var(--pc-item-room, 100%));
   box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid var(--ui-border-2, rgba(255, 255, 255, 0.16));
@@ -3568,6 +3585,8 @@ button.pc-ws__name:hover {
  * run was given, in the kit's modal. Earlier messages are the shared chat card; the history
  * window's "left out" marker shows where older turns were dropped. */
 .pc-run-ctx { display: flex; flex-direction: column; gap: 14px; min-width: 0; color: var(--text-primary); }
+.pc-run-ctx__id { margin: 8px 0; font-size: var(--font-size-xs, 12px); color: var(--text-secondary); }
+.pc-run-ctx__id code { user-select: all; color: var(--text-primary); }
 .pc-run-ctx__summary { margin: 0; font-weight: 600; }
 .pc-run-ctx__loading { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-secondary); }
 .pc-run-ctx__warn,
@@ -3613,3 +3632,79 @@ button.pc-ws__name:hover {
 @media (pointer: coarse) {
   .pc-run-ctx__fold > summary { min-height: 44px; }
 }
+
+/* One automation's page (`AutomationView`): the header above, the runs as the page's ONE scroll
+ * surface below, keeping at least 55% of the height (measured; compact header otherwise). Nothing
+ * above the thread scrolls; the full card opened from the compact row lies OVER the runs. */
+.pc-automation-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.pc-automation-view__top {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 0;
+  min-width: 0;
+}
+.pc-automation-view__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+/* Compact: ONE line; the title and a long start give way (ellipsis), the notes are in the card. */
+.pc-automation-view__top[data-compact="true"] > .pc-automation-view__row { flex-wrap: nowrap; overflow: hidden; }
+.pc-automation-view__start { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pc-automation-view__top[data-compact="true"] .pc-automation-view__start { flex: 0 1 auto; max-width: 40%; overflow: hidden; white-space: nowrap; }
+.pc-automation-view__notes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.pc-automation-view__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-base);
+  font-weight: 650;
+}
+.pc-automation-view__toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--ui-border-1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.pc-automation-view__toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+.pc-automation-view__toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+@media (pointer: coarse) {
+  .pc-automation-view__toggle { min-height: var(--tap-min, 44px); }
+}
+.pc-automation-view__head { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pc-automation-view__head[hidden] { display: none; }
+/* Opened from the compact row: over the runs, below the row, never pushing them. */
+.pc-automation-view__top[data-expanded="true"] > .pc-automation-view__head {
+  position: absolute;
+  z-index: 6;
+  top: 100%;
+  left: 0;
+  right: 0;
+  /* Bounded by the view (its height less the top row), never the viewport. */
+  max-height: var(--pc-automation-room, 70vh);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--ui-border-1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.pc-automation-view > .pc-automation-chat { flex: 1 1 auto; min-height: 0; }

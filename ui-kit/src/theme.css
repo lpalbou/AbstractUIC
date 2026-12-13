@@ -3681,11 +3681,19 @@
 /* A chip that opens something reads as pressable: a firmer edge, the pointer, the kit's hover. */
 .af-auto__chips .af-chip--button { border-color: color-mix(in srgb, var(--af-chip-hue) 55%, transparent); }
 .af-auto__chips .af-chip--button:hover:not(:disabled) { border-color: var(--accent-border); color: var(--text-primary); }
+/* A short pane (AutomationHeaderCard chipRow="scroll"): ONE swipeable row, as on a narrow card. */
+.af-auto-headcard[data-chips="row"] .af-auto__chips { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; padding-right: 16px; -webkit-mask-image: linear-gradient(to right, black calc(100% - 16px), transparent); mask-image: linear-gradient(to right, black calc(100% - 16px), transparent); }
+.af-auto-headcard[data-chips="row"] .af-auto__chips::-webkit-scrollbar { display: none; }
+.af-auto-headcard[data-chips="row"] .af-auto__chips > .af-auto__chip { flex: none; }
+.af-auto-headcard[data-chips="row"] .af-auto__chips .af-chip { max-width: 16rem; }
 @media (pointer: coarse) {
   .af-auto__chips .af-chip { height: 34px; }
   /* Each chip's slot is a 44px row: the chip stays a 34px pill and its 44px ::after hit area (the
    * touch block below) fits inside the row, even where the row scrolls and clips. */
   .af-auto__chips > .af-auto__chip { align-items: center; min-height: var(--tap-min); }
+  /* Wrapped rows keep their 44px touch rows apart: a tap above or below a chip never lands on the
+   * neighbouring row's chip. */
+  .af-auto__chips { row-gap: 8px; }
   /* The card's bare dismiss buttons (a refused action, a notice) reach the 44px target. */
   .af-auto-headcard .af-auto__icon-btn { min-width: var(--tap-min); min-height: var(--tap-min); }
   /* The action row's buttons are 44px wide too when a narrow pane shows their icon only. */

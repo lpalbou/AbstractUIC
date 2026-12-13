@@ -79,6 +79,7 @@ const thread = [user("u1", "hi"), error("e1", "first boom"), user("u2", "again")
   const plain = renderToStaticMarkup(h(ChatThread, { messages: thread }));
   check("thread: errors hidden by default", !plain.includes("first boom") && !plain.includes("second boom"));
   check("thread: ONE toggle at the top saying how many, a real button", (plain.match(/data-action="toggle-errors"/g) || []).length === 1 && plain.includes(">2 errors hidden</span>") && plain.includes('aria-expanded="false"') && plain.indexOf("pc-chat-errors") < plain.indexOf("pc-chat-item"));
+  check("thread: the line sits in its own band across the thread", /<div class="pc-chat-errors-band"><div class="pc-chat-errors"/.test(plain));
   check("thread: the count is announced (polite live region) and describes the button", /<span id="[^"]+" class="pc-chat-errors__label" aria-live="polite">/.test(plain) && /aria-describedby="[^"]+"/.test(plain));
   const shown = renderToStaticMarkup(h(ChatThread, { messages: thread, showErrors: true }));
   check("thread: showErrors shows them, the toggle says Hide", shown.includes("first boom") && shown.includes(">2 errors shown</span>") && shown.includes(">Hide</button>") && shown.includes('aria-expanded="true"'));

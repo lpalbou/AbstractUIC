@@ -53,7 +53,7 @@ check("A a tight header", decl(".pc-chat-header", "gap") === "7px" && decl(".pc-
 check("A the card's padding and corners", decl(".pc-chat-item", "padding") === "16px 18px" && decl(".pc-chat-item", "border-radius") === "20px");
 check("A the card sits on the card surface", decl(".pc-chat-item", "background") === "var(--bg-card, var(--ui-surface-1, rgba(0, 0, 0, 0.18)))");
 check("A the user's message: a frameless tinted bubble, 85% wide, corner cut bottom-right",
-  decl(".pc-chat-item--user", "border-color") === "transparent" && decl(".pc-chat-item--user", "max-width") === "min(85%, var(--reading-max, 86ch))" && decl(".pc-chat-item--user", "border-bottom-right-radius") === "7px");
+  decl(".pc-chat-item--user", "border-color") === "transparent" && decl(".pc-chat-item--user", "max-width") === "min(85%, var(--reading-max, 86ch), var(--pc-item-room, 100%))" && decl(".pc-chat-item--user", "border-bottom-right-radius") === "7px");
 check("A the assistant's message keeps the neutral card (no accent tint), corner cut bottom-left",
   decl(".pc-chat-item--assistant", "background") === null && decl(".pc-chat-item--assistant", "border-bottom-left-radius") === "7px");
 check("A the body's first and last blocks add no margin inside the card",

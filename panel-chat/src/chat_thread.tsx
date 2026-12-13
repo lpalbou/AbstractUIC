@@ -496,7 +496,10 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       {has_bar ? (
         // One slim line at the top of the thread, sticky: reachable without scrolling the history
         // (the errors are spread over all of it), it also says why a thread looks emptier than it is.
-        <div ref={bar_ref} className="pc-chat-errors" data-errors={show_errors ? "shown" : "hidden"}>
+        // Its own opaque band across the thread (the thread's background), the pill centred in it:
+        // while stuck at the top nothing reads through or beside it.
+        <div ref={bar_ref} className="pc-chat-errors-band">
+        <div className="pc-chat-errors" data-errors={show_errors ? "shown" : "hidden"}>
           <span id={bar_label_id} className="pc-chat-errors__label" aria-live="polite">
             {chatErrorsLabel(errors.count, show_errors, error_words, errors.unread)}
             {/* Under the label only: it covers no control (the Show button keeps every pixel). */}
@@ -505,6 +508,7 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
           <button type="button" className="pc-chat-errors__button" data-action="toggle-errors" aria-expanded={show_errors} aria-describedby={bar_label_id} onClick={toggle_errors}>
             {show_errors ? error_words.hide : error_words.show}
           </button>
+        </div>
         </div>
       ) : null}
       {earlier ? (

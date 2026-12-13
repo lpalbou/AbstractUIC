@@ -167,7 +167,10 @@ export function carriedMessage(m: CarriedMessage, i: number, runIndex?: (runId: 
 }
 
 /** The dialog's body in one state (pure; the checks render each). */
-export function RunContextBody(props: { state: RunContextState; runIndex?: (runId: string) => number | undefined }): React.ReactElement {
+/** The run's id line in the Context dialog: selectable text, to copy (the old Occurrences fold showed it). */
+export const RUN_CONTEXT_ID_LABEL = "Run id";
+
+export function RunContextBody(props: { state: RunContextState; runIndex?: (runId: string) => number | undefined; runId?: string }): React.ReactElement {
   const st = props.state;
   if (st.status === "loading")
     return (
@@ -252,6 +255,11 @@ export function RunContextBody(props: { state: RunContextState; runIndex?: (runI
           </dl>
         </details>
       ) : null}
+      {props.runId ? (
+        <p className="pc-run-ctx__id" data-fact="run-id">
+          {RUN_CONTEXT_ID_LABEL} <code>{props.runId}</code>
+        </p>
+      ) : null}
       <details className="pc-run-ctx__fold" data-part="raw">
         <summary>{W.raw}</summary>
         <JsonViewer value={d.raw} className="pc-run-ctx__raw" />
@@ -299,7 +307,7 @@ export function RunContextDialog(props: {
   if (!target) return null;
   return (
     <AfModal open onClose={props.onClose} title={fill(W.title, { index: target.index })} className="pc-run-ctx__dialog">
-      <RunContextBody state={state} {...(props.runIndex ? { runIndex: props.runIndex } : {})} />
+      <RunContextBody state={state} runId={target.run_id} {...(props.runIndex ? { runIndex: props.runIndex } : {})} />
     </AfModal>
   );
 }

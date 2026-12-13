@@ -47,6 +47,7 @@ import { RunContextDialog, type RunContextReader, type RunContextTarget } from "
 import { WORKFLOW_INTERACTION_LABELS, type WorkflowInteraction } from "./workflow_interaction.js";
 import { WorkflowChat } from "./workflow_chat.js";
 import { chatHiddenErrors } from "./chat_thread.js";
+import { RovingToolbar } from "./roving_toolbar.js";
 import type { GatewayFetch } from "./workspace_browser.js";
 
 const T = AUTOMATION_EDIT_WORDS.thread;
@@ -60,6 +61,14 @@ export const AUTOMATION_NOTE_KIND = "automation_note";
 
 /** A run that has not answered yet: admitted (queued), running, retrying after a failed attempt. */
 const IN_FLIGHT = new Set(["admitted", "running", "backoff"]);
+
+/** A run in progress on a later attempt: "Run #40 · on schedule · attempt 2". */
+export const RUN_ATTEMPT_WORDS = "attempt {attempt}";
+
+/** An answer's extras: one toolbar (one tab stop) when they hold actions, else as they are. */
+function AnswerExtras(p: { actions: boolean; label: string; children: React.ReactNode }): React.ReactElement {
+  return p.actions ? <RovingToolbar label={p.label} className="pc-auto-foot-group">{p.children}</RovingToolbar> : <>{p.children}</>;
+}
 
 /** The errors toggle's noun in an automation's thread ("28 failed runs hidden"). */
 export const AUTOMATION_CHAT_ERROR_WORDS = { one: "failed run", many: "failed runs" } as const;
@@ -106,7 +115,8 @@ export function automationChatMessages(rows: readonly OccurrenceRow[], opts: { c
       .map((a) => ({ id: a.artifact_id, runId: r.run_id, ...(a.name && a.name !== a.artifact_id ? { name: a.name } : {}) }));
     const withFiles = { turnKey: r.run_id, ...(files.length ? { artifactRefs: files } : {}) };
     if (v.tone === "failed") {
-      out.push({ id, role: "system", level: "error", title: STATUS_LABELS.failed, content: answer.trim() ? answer : r.failure?.message?.trim() || T.failed, ...(ts ? { ts } : {}), ...withFiles });
+      // "Failed after 3 attempts" (the panel's words, `occurrenceViews`) when it was retried.
+      out.push({ id, role: "system", level: "error", title: r.attempts > 1 && v.badge ? v.badge : STATUS_LABELS.failed, content: answer.trim() ? answer : r.failure?.message?.trim() || T.failed, ...(ts ? { ts } : {}), ...withFiles });
     } else if (v.tone === "waiting" && r.waits.length && !answer.trim() && opts.asked === r.run_id) {
       continue;
     } else if (inFlight || (v.tone === "waiting" && !answer.trim())) {
@@ -208,6 +218,8 @@ export type AutomationChatProps = {
    * run's task footer after Context. Small buttons; null for none.
    */
   renderRunActions?: (row: OccurrenceRow) => React.ReactNode;
+  /** The composer's starting height in lines (`AutomationView` asks for 1 on a short pane). */
+  composerRows?: number;
   /** Earlier failed runs shown or hidden (default hidden; the newest run always shows; unseen failed runs are hidden and counted as new). */
   showErrors?: boolean;
   onShowErrorsChange?: (show: boolean) => void;
@@ -231,6 +243,7 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
   const asked = interaction ? automationAskedWait(rows)?.run_id ?? null : null;
   const messages = useMemo(() => automationChatMessages(rows, { current, asked, ...(artifactFetch ? { inputs } : {}) }), [rows, current, inputs, artifactFetch, asked]);
   const byRun = useMemo(() => new Map(rows.map((r) => [r.run_id, r] as const)), [rows]);
+  const views = useMemo(() => new Map(occurrenceViews([...rows]).map((v) => [v.row.run_id, v] as const)), [rows]);
   // Each message's run (its task's or its answer's), by the message's id.
   const byMessage = useMemo(() => new Map(rows.flatMap((r) => [[automationTaskMessageId(r.run_id), r], [automationAnswerMessageId(r.run_id), r]] as const)), [rows]);
   const unseen = unseenRuns(summary);
@@ -336,27 +349,42 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
     if (!row) return props.messageProps?.renderFooter?.(m) ?? null;
     if (m.id === automationTaskMessageId(row.run_id)) {
       const started = occurrenceStartWords(row);
-      return (
-        <div className="pc-auto-foot" data-foot="task" data-run-id={row.run_id} data-run-index={row.index}>
-          <span className="pc-auto-foot__run">
-            {fill(T.run_line, { index: row.index })}
-            {started ? ` · ${started}` : ""}
-          </span>
-          {props.readRunContext ? (
-            <button
-              type="button"
-              className="pc-auto-foot__action"
-              data-action="open-context"
-              title={AUTOMATION_EDIT_WORDS.context.button_hint}
-              aria-label={`${AUTOMATION_EDIT_WORDS.context.button} · ${fill(T.run_line, { index: row.index })}`}
-              onClick={() => setContextOf({ run_id: row.run_id, index: row.index, user_turn: row.user_turn })}
-            >
-              {AUTOMATION_EDIT_WORDS.context.button}
-            </button>
-          ) : null}
-          {props.renderRunActions?.(row) ?? null}
-        </div>
-      );
+        // One tab stop for the run's actions (arrow keys between them): a long thread stays
+        // reasonable to travel by keyboard. A line with no action is a plain line, not a toolbar.
+        // The run id is the line's tooltip and in Context.
+        const runActions = props.renderRunActions?.(row) ?? null;
+        const line = (
+          <>
+            <span className="pc-auto-foot__run" {...(row.run_id ? { title: row.run_id } : {})}>
+              {fill(T.run_line, { index: row.index })}
+              {started ? ` · ${started}` : ""}
+              {row.status === "completed" && row.attempts > 1 ? ` · ${views.get(row.run_id)?.statusText ?? ""}` : ""}
+              {IN_FLIGHT.has(row.status) && row.attempts > 1 ? ` · ${fill(RUN_ATTEMPT_WORDS, { attempt: row.attempts })}` : ""}
+            </span>
+            {props.readRunContext ? (
+              <button
+                type="button"
+                className="pc-auto-foot__action"
+                data-action="open-context"
+                title={AUTOMATION_EDIT_WORDS.context.button_hint}
+                aria-label={`${AUTOMATION_EDIT_WORDS.context.button} · ${fill(T.run_line, { index: row.index })}`}
+                onClick={() => setContextOf({ run_id: row.run_id, index: row.index, user_turn: row.user_turn })}
+              >
+                {AUTOMATION_EDIT_WORDS.context.button}
+              </button>
+            ) : null}
+            {runActions}
+          </>
+        );
+        return props.readRunContext || runActions ? (
+          <RovingToolbar label={fill(T.run_line, { index: row.index })} className="pc-auto-foot" data-foot="task" data-run-id={row.run_id} data-run-index={row.index}>
+            {line}
+          </RovingToolbar>
+        ) : (
+          <div className="pc-auto-foot" data-foot="task" data-run-id={row.run_id} data-run-index={row.index}>
+            {line}
+          </div>
+        );
     }
     const live = current?.run_id === row.run_id && automationLiveWords(current) ? <AutomationLiveLine current={current} {...(props.nowMs !== undefined ? { nowMs: props.nowMs } : {})} /> : null;
     const cursor = unseen.get(row.index);
@@ -382,7 +410,8 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
     // without success" would contradict the words above it).
     if (!live && !fresh && !sent && !notify && !host) return null;
     return (
-      <>
+      // The answer's extras: one tab stop too.
+      <AnswerExtras actions={Boolean(sent || notify || host)} label={`${fill(T.run_line, { index: row.index })} · ${T.answer_title}`}>
         {live}
         {fresh ? (
           <div className="pc-auto-foot" data-foot="answer" data-run-id={row.run_id}>
@@ -393,7 +422,7 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
         {sent ? <div className="pc-auto-foot pc-auto-foot--sent">{sent}</div> : null}
         {notify}
         {host}
-      </>
+      </AnswerExtras>
     );
   };
 
@@ -421,6 +450,7 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
         footer={props.footer}
         interaction={interaction}
         conversationKey={id}
+        {...(props.composerRows ? { composerRows: props.composerRows } : {})}
         errorWords={AUTOMATION_CHAT_ERROR_WORDS}
         unreadIds={unreadIds}
         // The line IS the hidden unseen runs' "New": once it has been on screen (the same dwell as

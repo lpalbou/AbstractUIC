@@ -30,7 +30,9 @@ const bundle = await build({
     contents: `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AutomationChat, WorkflowChat } from ${JSON.stringify(resolve(dist, "index.js"))};
+import * as PC from ${JSON.stringify(resolve(dist, "index.js"))};
+import listFixture from ${JSON.stringify(resolve(root, "../ui-kit/scripts/fixtures/automations/list.json"))};
+const { AutomationChat, WorkflowChat } = PC;
 const scene = new URLSearchParams(location.search).get("scene");
 const fired = (i) => new Date(Date.UTC(2026, 10, 1, 8) + i * 3600e3).toISOString();
 const row = (i, extra = {}) => ({ run_id: "run-" + i, index: i, attempts: 1, fired_at: fired(i), finished_at: fired(i), status: "completed",
@@ -43,7 +45,9 @@ function Automation() {
   const items = [...Array.from({ length: 12 }, (_, k) => 100 + k), 118].map((i) => ({ kind: "notify", automation_id: "a1", run_id: "run-" + i, index: i, at: fired(i), title: "", cursor: "c" + i }));
   const summary = { automation_id: "a1", title: "Nightly build", status: "active", occurrence_count: rows.length, current_occurrence: null, attention: { items, waits: [], pending_waits: 0, unseen_count: 13 } };
   window.seen = [];
-  return <AutomationChat summary={summary} occurrences={rows} onSeen={async (c) => { window.seen.push(c); }} />;
+  return <AutomationChat summary={summary} occurrences={rows} onSeen={async (c) => { window.seen.push(c); }}
+    readRunContext={{ input_data: async () => ({}), run: async () => ({}) }}
+    renderRunActions={(row) => <><button type="button" data-action="discuss">Discuss</button><button type="button" data-action="files">Files {row.index}</button></>} />;
 }
 window.calls = 0;
 window.failNext = true;
@@ -65,11 +69,32 @@ function FullWidth() {
   const messages = [{ id: "u1", role: "user", content: "Run the build" }, ...Array.from({ length: 8 }, (_, i) => ({ id: "s" + i, role: "system", level: i % 2 ? "warn" : undefined, title: "Status", content: "A full-width status card " + i + " with enough words to reach across the whole thread width." })), { id: "u2", role: "user", content: "And now?" }, { id: "e", role: "system", level: "error", title: "Failed", content: "The run finished without success and gave no reason." }];
   return <WorkflowChat messages={messages} draft="" onDraftChange={() => {}} onSend={async () => {}} />;
 }
+function View() {
+  const base = listFixture.items.find((x) => x.title === "Inbox triage");
+  const summary = { ...base, automation_id: "v1", title: "Morning briefing of everything that happened overnight across every project and inbox", attention: { items: [], waits: [], pending_waits: 0, unseen_count: 0 } };
+  const definition = { schema_version: 2, revision: 1, title: summary.title, controller: { bundle_ref: "c@1", flow_id: "controller" },
+    target: { workflow_id: "basic-agent@0.1.0:main", bundle_ref: "basic-agent@0.1.0", flow_id: "main", provider: "openai", model: "gpt-x", input_data: { prompt: "Summarise everything that happened overnight, project by project, and email me the result.", tools: ["web_search", "fetch_url", "read_file", "write_file"] } },
+    trigger: summary.trigger, context: { mode: "growing", growing: {} }, policy: { serial: true, misfire: "coalesce", failure: "continue", retry: { max_attempts: 3, backoff: { initial: "30s", factor: 2, max: "10m" } }, tool_approval: "ask" },
+    notify: { channels: ["console", "email"] }, session_id: "s", workspace_root: "/w", created_at: summary.trigger.config.start_at, archived_at: null };
+  const rows = Array.from({ length: 12 }, (_, k) => row(200 + k));
+  if (!PC.AutomationView) return <AutomationChat summary={{ ...summary, occurrence_count: rows.length }} occurrences={rows} onTalk={async () => {}} />;
+  const long = new URLSearchParams(location.search).get("long");
+  return <PC.AutomationView
+    start={<button type="button">{long ? "Back to the conversation about the quarterly planning" : "Back"}</button>}
+    {...(long ? { notes: <span>Saved. The next run is due in a few minutes; a spoken reply is playing.</span> } : {})}
+    header={{ summary, definition, occurrences: rows, triggerSources: [], busy: false, previewSchedule: async () => ({}), onRevise: async () => ({}), onCommand: async () => ({}), workflowName: "Basic agent", onOpenWorkspace: () => {}, headerChip: { fact: "workspaces", icon: "folder", text: "3 workspaces", title: "Workspaces", onClick: () => {} } }}
+    chat={{ summary: { ...summary, occurrence_count: rows.length }, occurrences: rows, onTalk: async () => {} }} />;
+}
+function Long() {
+  const word = "x".repeat(600);
+  const messages = [{ id: "u1", role: "user", content: "Look: " + word }, { id: "a1", role: "assistant", content: "And " + word + " https://example.org/" + "y".repeat(300) }];
+  return <WorkflowChat messages={messages} draft="" onDraftChange={() => {}} onSend={async () => {}} />;
+}
 function Jump() {
   const messages = Array.from({ length: 40 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", content: i % 2 ? "Answer " + i + ": " + "a longer reply that wraps over a couple of lines so the thread scrolls. ".repeat(2) : "Question " + i }));
   return <WorkflowChat messages={messages} draft="" onDraftChange={() => {}} onSend={async () => {}} />;
 }
-createRoot(document.getElementById("root")).render(scene === "automation" ? <Automation /> : scene === "send" ? <FailedSend /> : scene === "wide" ? <FullWidth /> : <Jump />);`,
+createRoot(document.getElementById("root")).render(scene === "automation" ? <Automation /> : scene === "send" ? <FailedSend /> : scene === "wide" ? <FullWidth /> : scene === "view" ? <View /> : scene === "long" ? <Long /> : <Jump />);`,
     resolveDir: dirname(dist),
     loader: "tsx",
   },
@@ -120,6 +145,20 @@ try {
       assert.ok(seen.at(-1) === "c118" && seen.length <= 2 && seen.every((c) => c === "c111" || c === "c118"), "the 12 hidden and the newer visible run acknowledged in at most two /seen calls: " + JSON.stringify(seen));
       await page.waitForTimeout(600);
       assert.equal(await page.locator(".pc-chat-errors__label").textContent(), "28 failed runs hidden, 12 new", "the line keeps saying new for the visit");
+      // Keyboard: each run's footer is ONE tab stop (Context + the host's two actions inside).
+      const stops = await page.evaluate(() => [...document.querySelectorAll('[data-foot="task"]')].map((f) => [...f.querySelectorAll("button")].filter((b) => b.tabIndex >= 0).length));
+      assert.ok(stops.length > 0 && stops.every((n) => n === 1), "one tab stop per run footer: " + JSON.stringify(stops));
+      const foot = page.locator('[data-foot="task"]').first();
+      await foot.locator("button").first().focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-action")), "discuss", "ArrowRight moves within the footer");
+      // The band: scroll so a message passes under the line; beside the pill it is the band, not text.
+      const th = await page.locator(".pc-chat-thread").boundingBox();
+      await page.mouse.move(th.x + th.width / 2, th.y + th.height / 2);
+      await page.mouse.wheel(0, -137);
+      await page.waitForTimeout(200);
+      const beside = await page.evaluate(() => { const band = document.querySelector(".pc-chat-errors-band").getBoundingClientRect(); const t = document.querySelector(".pc-chat-thread").getBoundingClientRect(); const pts = [[t.left + 8, band.top + 1], [t.left + 8, band.bottom - 1], [t.right - 60, band.top + band.height / 2]]; return { full: Math.abs(band.width - t.width) < 6, hits: pts.map(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".pc-chat-errors-band"))) }; });
+      assert.ok(beside.full && beside.hits.every(Boolean), "the line's band spans the thread and is what shows beside the pill: " + JSON.stringify(beside));
       // The seen probe covers no control: the Show button's bottom pixel row is the button's.
       assert.equal(await page.evaluate(() => { const b = document.querySelector('[data-action="toggle-errors"]').getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.bottom - 0.5); return Boolean(hit && hit.closest('[data-action="toggle-errors"]')); }), true, "the Show button keeps its bottom row");
       assert.equal(await toggle.getAttribute("aria-expanded"), "false");
@@ -190,6 +229,82 @@ try {
       await shot(page, `full-width-600-${theme}`);
       await page.setViewportSize({ width: 900, height: 760 });
     }
+    // --- a very long unbroken message at 760 and 1280: never a sideways scroll
+    for (const width of [760, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(`${base}/?scene=long&theme=${theme}`);
+      await page.locator(".pc-chat-item").first().waitFor();
+      const side = await page.evaluate(() => { const t = document.querySelector(".pc-chat-thread"); return t.scrollWidth - t.clientWidth; });
+      if (!other) assert.equal(side, 0, `long unbroken message at ${width}: no horizontal scroll`);
+    }
+    // --- the automation view at five sizes: the runs keep at least half the height, nothing above scrolls
+    for (const [vw, vh] of [[1440, 900], [1366, 650], [1000, 700], [844, 390], [390, 844]]) {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.goto(`${base}/?scene=view&theme=${theme}`);
+      await page.locator(".pc-chat-thread").waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, `view-${vw}x${vh}-${theme}`);
+      if (other) continue;
+      const m = await page.evaluate(() => {
+        const v = document.querySelector(".pc-automation-view");
+        const t = document.querySelector(".pc-chat-thread");
+        const top = document.querySelector(".pc-automation-view__top");
+        const doc = document.scrollingElement;
+        return { share: t.getBoundingClientRect().height / v.getBoundingClientRect().height, topScrolls: top.scrollHeight - top.clientHeight, pageScrolls: doc.scrollHeight - doc.clientHeight, header: v.dataset.header };
+      });
+      assert.ok(m.share >= 0.5, `${vw}x${vh}: the runs keep at least half the height (${JSON.stringify(m)})`);
+      assert.ok(m.topScrolls <= 1 && m.pageScrolls <= 1, `${vw}x${vh}: nothing above the thread scrolls (${JSON.stringify(m)})`);
+      if (m.header === "compact") {
+        const toggle = page.locator('[data-action="toggle-header"]');
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+        await toggle.click();
+        await page.waitForTimeout(100);
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+        assert.ok(await page.evaluate(() => document.querySelector(".pc-automation-view__head").contains(document.activeElement)), "focus moves into the card");
+        await shot(page, `view-${vw}x${vh}-controls-${theme}`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false", "Escape closes the card");
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-action")), "toggle-header", "focus returns to Controls");
+      }
+    }
+    // --- long start / notes at 390×640 and 844×390: the row stays one line, the card stays in the view
+    if (!other) for (const [vw, vh] of [[390, 640], [844, 390]]) {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.goto(`${base}/?scene=view&long=1&theme=${theme}`);
+      await page.locator(".pc-chat-thread").waitFor();
+      await page.waitForTimeout(300);
+      const m = await page.evaluate(() => { const v = document.querySelector(".pc-automation-view"); const t = document.querySelector(".pc-chat-thread"); return { share: t.getBoundingClientRect().height / v.getBoundingClientRect().height, header: v.dataset.header }; });
+      assert.ok(m.header === "compact" && m.share >= 0.55, `${vw}x${vh} long slots: compact, the runs keep 55% (${JSON.stringify(m)})`);
+      const toggle = page.locator('[data-action="toggle-header"]');
+      await toggle.click();
+      await page.waitForTimeout(150);
+      const fit = await page.evaluate(() => { const v = document.querySelector(".pc-automation-view").getBoundingClientRect(); const head = document.querySelector(".pc-automation-view__head").getBoundingClientRect(); return { over: Math.round(head.bottom - v.bottom) }; });
+      assert.ok(fit.over <= 0, `${vw}x${vh}: the opened card stays inside the view (${JSON.stringify(fit)})`);
+      // Focus stays in the card (and Controls): many Tabs never reach the runs.
+      for (let i = 0; i < 40; i++) await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => document.querySelector(".pc-automation-view__top").contains(document.activeElement)), "Tab stays inside the opened card");
+      assert.ok(await page.evaluate(() => document.querySelector(".pc-automation-view__top").getBoundingClientRect().top >= document.querySelector(".pc-automation-view").getBoundingClientRect().top - 1), "the top row never scrolls away");
+      // Archive's inline confirmation: Escape closes it first, then the card.
+      const archive = page.locator('.pc-automation-view__head [data-action="archive"]');
+      if (await archive.count()) {
+        await archive.first().click();
+        await page.waitForTimeout(100);
+        if (await page.locator('[data-action="archive-cancel"]').count()) {
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(100);
+          assert.equal(await page.locator('[data-action="archive-cancel"]').count(), 0, "Escape closes the confirmation");
+          assert.equal(await toggle.getAttribute("aria-expanded"), "true", "… and leaves the card open");
+        }
+      }
+      // A click outside closes it.
+      const vb = await page.locator(".pc-automation-view").boundingBox();
+      await page.mouse.click(vb.x + 10, vb.y + vb.height - 120);
+      await page.waitForTimeout(100);
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false", "a click outside closes the card");
+      await shot(page, `view-long-${vw}x${vh}-${theme}`);
+    }
+    await page.setViewportSize({ width: 900, height: 760 });
     // --- the jump buttons: a fixed spot at the bottom right, over nothing, at every scroll position
     for (const width of [900, 320]) {
       await page.setViewportSize({ width, height: 760 });
