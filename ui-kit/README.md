@@ -47,7 +47,7 @@ This package provides:
   `AfVoiceLevelMeter`, `useVoicePreferences()`, `useVoiceDefaults()`, the voice library
   (`VoiceLibraryPanel`) and the gateway's voice routes (`GATEWAY_VOICE_ROUTES`) — see
   [Voice settings](#voice-settings)
-- **Automations**: `AutomationPanel`, `AfScheduleDialog` (Repeat, Daily, Weekly, Monthly, Once and
+- **Automations**: `AutomationHeaderCard` (with panel-chat's `AutomationChat` for the runs), `AutomationPanel` (deprecated in 0.9.32: use those two), `AfScheduleDialog` (Repeat, Daily, Weekly, Monthly, Once and
   email triggers — the Gateway words calendar rules and computes next runs —, Email me the result,
   allowed recipients), `AfTimeZonePicker` (the account time zone over the Gateway's IANA list),
   `createAutomationsClient()` and the canonical Gateway fixtures — see [Automations](../docs/automations.md)

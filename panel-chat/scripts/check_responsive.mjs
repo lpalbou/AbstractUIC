@@ -53,7 +53,10 @@ for (const sel of [".pc-workflow-chat", ".pc-assistant"]) if (!has_container(css
 for (const name of ["pc-thread", "pc-composer", "pc-chat"]) if (!css.includes(`@container ${name} `)) fail(`no @container ${name} rule uses the declared container`);
 
 // B. thresholds
-for (const m of css.matchAll(/@container\s+(pc-[a-z]+)\s*\(max-width:\s*([\d.]+px)\)/g)) if (m[2] !== "359.98px") fail(`@container ${m[1]} (max-width: ${m[2]}): container rules fire below 360px only (a 420px desktop drawer keeps the 0.2.0 look)`);
+// The one exception: the jump buttons' band (a thread under 480px has no room for their gutter),
+// a block holding only `.pc-chat-jump` rules.
+const jump_only = (at) => { const body = blocks_of(css.slice(at), /^@container[^{]*\{/g); return [...body.matchAll(/([^{}]+)\{/g)].every((r) => r[1].trim().startsWith(".pc-chat-jump")); };
+for (const m of css.matchAll(/@container\s+(pc-[a-z]+)\s*\(max-width:\s*([\d.]+px)\)/g)) if (m[2] !== "359.98px" && !(m[1] === "pc-thread" && m[2] === "479.98px" && jump_only(m.index))) fail(`@container ${m[1]} (max-width: ${m[2]}): container rules fire below 360px only (a 420px desktop drawer keeps the 0.2.0 look)`);
 const NAMED = new Set(["479.98px", "767.98px", "1023.98px", "1439.98px"]);
 for (const m of css.matchAll(/@media([^{]*)\{/g)) for (const w of m[1].matchAll(/max-width:\s*([\d.]+px)/g)) if (!NAMED.has(w[1])) fail(`@media max-width ${w[1]} is not a named breakpoint`);
 if (!/@media \(max-width: 479\.98px\)\s*\{[^}]*\.pc-tool-activity__preview/.test(css)) fail("phones must keep stacked tool rows via the 479.98px viewport fallback");
@@ -97,7 +100,13 @@ for (const sel of [".pc-auto-foot__action", ".pc-auto-foot__sent-message > summa
 // Context is one short word (41px at 12px): its touch target is 44px wide as well (2026-11-28).
 if (resolve(coarse, ".pc-auto-foot__action")["min-width"] !== "var(--tap-min, 44px)") fail("coarse: the run footer's Context button must be 44px wide too (min-width: var(--tap-min, 44px))");
 {
-  const phone = blocks_of(css, /@media \(max-width: 479\.98px\)\s*\{/g);
+  // A narrow THREAD (a phone, a 320px drawer on a desktop): a container query on the thread.
+  const phone = blocks_of(css, /@container pc-thread \(max-width: 479\.98px\)\s*\{/g);
+  const wide = blocks_of(css, /@container pc-thread \(min-width: 480px\)\s*\{/g);
+  if (resolve(wide, ".pc-chat-thread > :not(.pc-chat-jump)")["margin-inline-end"] !== "var(--pc-jump-gutter)") fail("a thread 480px and wider keeps a gutter for the jump buttons on their side (margin-inline-end: var(--pc-jump-gutter))");
+  if (!/\.pc-chat-thread\s*\{\s*--pc-jump-gutter:\s*40px;/.test(css) || resolve(coarse, ".pc-chat-thread")["--pc-jump-gutter"] !== "48px") fail("the gutter is sized to the buttons: 40px, 48px on touch screens (44px buttons)");
+  for (const v of ["status", "warn", "error", "report_bug", "report_feature"]) if (resolve(css, `.pc-chat-item--${v}`).width === "100%") fail(`.pc-chat-item--${v} must stretch (width: auto), never width: 100%: it would overflow the gutter`);
+  if (/--pc-jump-lift/.test(css)) fail("the jump buttons sit at a fixed spot (no measured lift)");
   const band = resolve(phone, ".pc-chat-jump");
   if (band.height !== "var(--tap-min, 44px)" || band["align-self"] !== "stretch") fail(`phone: the jump row must be a real 44px band across the thread's bottom edge (height: var(--tap-min, 44px); align-self: stretch), got ${JSON.stringify(band)}`);
   if (!/--ui-surface-0/.test(resolve(phone, ".pc-chat-jump::before").background || "")) fail("phone: the jump band must put the chat's surface behind the buttons (::before background var(--ui-surface-0, …)), so text scrolls under the edge, never under a button");
@@ -107,7 +116,7 @@ if (resolve(coarse, ".pc-auto-foot__action")["min-width"] !== "var(--tap-min, 44
   if (b.width !== "var(--tap-min, 44px)" || b.height !== "var(--tap-min, 44px)") fail("phone: each jump button keeps a 44px hit area");
   if (!/^\d+px$/.test(resolve(phone, ".pc-chat-jump__button::before").inset || "")) fail("phone: the visible circle is drawn smaller inside the 44px hit area (::before inset)");
   const tr = strip(readFileSync(join(here, "..", "transcript.css"), "utf8"));
-  if (resolve(blocks_of(tr, /@media \(max-width: 479\.98px\)\s*\{/g), ".pc-chat-jump").height !== "var(--tap-min, 44px)") fail("transcript.css lacks the phone jump band: regenerate it (node scripts/extract_transcript_slice.mjs)");
+  if (resolve(blocks_of(tr, /@container pc-thread \(max-width: 479\.98px\)\s*\{/g), ".pc-chat-jump").height !== "var(--tap-min, 44px)") fail("transcript.css lacks the phone jump band: regenerate it (node scripts/extract_transcript_slice.mjs)");
 }
 
 if (failures) { console.error(`check_responsive (panel-chat): ${failures} failure(s)`); process.exit(1); }

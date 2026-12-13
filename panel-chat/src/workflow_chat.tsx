@@ -33,7 +33,8 @@ import {
 } from "./workflow_interaction.js";
 import type { StreamRepliesMode } from "./llm_delta.js";
 import { AvatarConversation, type AvatarConversationOptions } from "./avatar_conversation.js";
-import { mentionSendPayload, mentionsAfterSend, unsentMentionsOf, type ChatMention, type ChatMentionCandidate, type ChatMentionSent } from "./mentions.js";
+import { mentionSendPayload, mentionsAfterSend, mentionsInText, mentionsWithInserted, unsentMentionsOf, type ChatMention, type ChatMentionCandidate, type ChatMentionSent } from "./mentions.js";
+import { isStoppedSend, sendFailureReason, unsentArrived, unsentStep, withUnsentMessages, type ChatUnsentWords, type UnsentSend, type UnsentStep } from "./chat_unsent.js";
 
 /** What the host's steer door answered (`POST commands {type:"inject_guidance"}`
  * answers `{accepted, duplicate, seq}`; ui-kit `SteerSubmitResult` fits). */
@@ -66,8 +67,9 @@ export type ChatToolbar = {
 };
 
 export type WorkflowChatProps = {
-  /** Optional second presentation; the existing controlled composer and actions stay mounted. */
-  avatarConversation?: AvatarConversationOptions;
+  /** Optional second presentation; the existing controlled composer and actions stay mounted.
+   * Its `sessionKey` defaults to `conversationKey`. */
+  avatarConversation?: Omit<AvatarConversationOptions, "sessionKey"> & { sessionKey?: string };
   /** Fully controlled transcript. The host owns message persistence and identity. */
   messages: ChatMessage[];
   /**
@@ -81,6 +83,31 @@ export type WorkflowChatProps = {
   earlier?: ChatThreadProps["earlier"];
   /** `false`: no composer (a read-only thread whose host offers no message to send). Default true. */
   composer?: boolean;
+  /** Earlier errors shown or hidden (default hidden): `ChatThreadProps.showErrors`. */
+  showErrors?: ChatThreadProps["showErrors"];
+  onShowErrorsChange?: ChatThreadProps["onShowErrorsChange"];
+  /** The errors toggle's words, e.g. `{ one: "failed run", many: "failed runs" }` (`CHAT_ERROR_WORDS`). */
+  errorWords?: ChatThreadProps["errorWords"];
+  /** Message ids never hidden with the errors (a link's target): `ChatThreadProps.keepVisible`. */
+  keepVisible?: ChatThreadProps["keepVisible"];
+  /** Message ids not seen yet, counted in the errors line when hidden: `ChatThreadProps.unreadIds`. */
+  unreadIds?: ChatThreadProps["unreadIds"];
+  /** The hidden unread messages' marker in the errors line: `ChatThreadProps.renderUnreadMarker`. */
+  renderUnreadMarker?: ChatThreadProps["renderUnreadMarker"];
+  /**
+   * THE identity of the conversation shown (e.g. the session id; an automation's id); without it
+   * `mentionSessionKey`, else `attachmentScope`, is the identity (and those two, with
+   * `avatarConversation.sessionKey`, default to it). A message that could not be sent is shown and
+   * retried only in the conversation it was written in. When the identity changes, the errors are
+   * hidden again (unless the host controls `showErrors`); nothing is remounted (a half-typed answer
+   * in the question panel stays). With none of the three, a new conversation is recognised when
+   * `messages` is replaced by a non-empty list with nothing in common with the previous non-empty
+   * one (by ids; without ids, by the first message): an empty thread getting its first message, or
+   * a reload through an empty list, is the same conversation.
+   */
+  conversationKey?: string;
+  /** The words of a message that could not be sent (`CHAT_UNSENT_WORDS`). */
+  unsentWords?: Partial<ChatUnsentWords>;
   /** Authenticated app-origin artifact reads, never model-provided URLs. */
   artifactFetch?: AfGatewayFetch;
   attachmentScope?: string;
@@ -89,8 +116,12 @@ export type WorkflowChatProps = {
   draft: string;
   onDraftChange: (draft: string) => void;
   /**
-   * Submit a chat message. Async failures are surfaced locally and keep the
-   * draft. `signal` is aborted when the user presses Stop during this send
+   * Submit a chat message. A rejection is a message that could not be sent: the person's bubble
+   * stays in the thread marked "Not sent" with the error's message as the reason, and Retry (this
+   * same callback again, same words and mentions, once per press), Edit (the words back in the
+   * message box) and Delete; the message box is emptied when it still holds those words. A send that
+   * is still waiting is not a failure (keep the promise pending); a rejection with an `AbortError`
+   * (a send the person cancelled) is not one either and keeps the draft. `signal` is aborted when the user presses Stop during this send
    * (or the chat unmounts): a request/response host ties its fetch to it.
    * `mentions`: the names picked with `@` (`mentionCandidates`) that are in
    * `draft` (each chip written there as "@Name"), in text order: `index` = the
@@ -207,11 +238,8 @@ export type WorkflowChatProps = {
   streamReplies?: StreamRepliesMode;
 };
 
-function messageFor(error: unknown): string {
-  const message =
-    error instanceof Error ? error.message : String(error || "Unknown error");
-  return message.trim() || "Unknown error";
-}
+/** The reason in words, whatever was thrown (never "[object Object]"). */
+const messageFor = sendFailureReason;
 
 /**
  * Controlled chat presentation for workflow hosts. Optional artifactFetch supplies
@@ -220,26 +248,63 @@ function messageFor(error: unknown): string {
  */
 export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
   useAfTooltips();
+  // ONE identity: `conversationKey`, else `mentionSessionKey`, else `attachmentScope`; the others default to it.
+  const keyed = props.conversationKey ?? props.mentionSessionKey ?? props.attachmentScope;
+  const attachmentScope = props.attachmentScope ?? props.conversationKey;
+  const mentionSessionKey = props.mentionSessionKey ?? props.conversationKey;
+  // With no key at all: a new conversation is a non-empty `messages` with nothing in common with
+  // the previous non-empty one (by ids; without ids, by its first message). Never empty → non-empty.
+  const epochRef = useRef<{ marks: Set<string>; epoch: number }>({ marks: new Set(), epoch: 0 });
+  if (keyed === undefined) {
+    const list = Array.isArray(props.messages) ? props.messages : [];
+    const ids = list.map((m) => String(m.id ?? "")).filter(Boolean);
+    const marks = new Set(ids.length ? ids : list.length ? [`first:${list[0].role}:${String(list[0].content ?? "")}`] : []);
+    const before = epochRef.current.marks;
+    if (marks.size) {
+      let shared = false;
+      for (const m of marks) if (before.has(m)) { shared = true; break; }
+      if (!shared && before.size) epochRef.current.epoch += 1;
+      epochRef.current.marks = marks;
+    }
+  }
+  const conversation = keyed !== undefined ? `key:${keyed}` : `epoch:${epochRef.current.epoch}`;
+  // The errors line's choice, per conversation (a host may control it with `showErrors`).
+  const [ownShowErrors, setOwnShowErrors] = useState<{ conversation: string; show: boolean }>({ conversation, show: false });
+  const showErrors = typeof props.showErrors === "boolean" ? props.showErrors : ownShowErrors.conversation === conversation && ownShowErrors.show;
   const artifactFetch = useMemo(
     () =>
       props.artifactFetch
         ? boundedArtifactFetch(props.artifactFetch)
         : undefined,
-    [props.artifactFetch, props.attachmentScope],
+    [props.artifactFetch, attachmentScope],
   );
   const transcript = useMessageArtifacts(
     props.messages,
     artifactFetch,
-    props.attachmentScope || "",
+    attachmentScope || "",
     props.attachmentRun,
   );
   const [sendPending, setSendPending] = useState(false);
   const [cancelPending, setCancelPending] = useState(false);
   const [attachPending, setAttachPending] = useState(false);
   const [error, setError] = useState<{
-    action: "send" | "cancel" | "attach" | "steer" | "toolbar";
+    // send: only in the Avatar view (no thread to keep the message in). blocked: nothing was sent
+    // (an attachment is not attached yet; the box untouched). partial: the message went, its
+    // mentions did not all go.
+    action: "send" | "cancel" | "attach" | "blocked" | "toolbar" | "partial";
     message: string;
+    /** "partial": Try again only when there is something left to resend (its unsent mentions). */
+    retry?: boolean;
   } | null>(null);
+  // Messages that could not be sent, every conversation's (each shows and retries only in its own).
+  const [unsent, setUnsent] = useState<UnsentSend[]>([]);
+  const unsentRef = useRef(unsent);
+  unsentRef.current = unsent;
+  const stepUnsent = (step: UnsentStep) => setUnsent((list) => unsentStep(list, step));
+  // What a settling send compares with: the latest draft, conversation and messages.
+  const latest = useRef({ draft: props.draft, conversation, messages: props.messages });
+  latest.current = { draft: props.draft, conversation, messages: props.messages };
+  const unsentSeq = useRef(0);
   const [steerMode, setSteerMode] = useState<ChatSteerMode>(
     () => props.steer?.modes?.[0] || "guide",
   );
@@ -504,42 +569,103 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       : dropZoneLabel(drag.count)
     : announcement;
 
-  const submitSteer = async (draft: string) => {
-    if (!steer) return;
-    const mode = activeSteerMode;
+  /**
+   * One send, from the message box or a Retry of a message that could not be sent (`retry`). Steers
+   * while a run is busy with `steer`, else `onSend`. A failure keeps the message in the thread
+   * (`UnsentSend`), except in the Avatar view (no thread: the banner, the draft kept) and when the
+   * message went after all (its mentions stopped partway, or it is already in the thread: the banner
+   * says so, nothing to resend). A send the person stopped is never a failure.
+   */
+  const deliver = async (text: string, held: readonly ChatMention[], retry: UnsentSend | null) => {
+    const avatar = Boolean(props.avatarConversation);
+    const asked = conversation;
+    if (retry && retry.conversation !== asked) return;
+    // A send refused before it is attempted (an attachment not attached yet): nothing went, the
+    // box stays as it is; the composer's notice says why.
+    const block = attachmentItems.length ? unattachedSendBlock(attachmentItems) : null;
+    if (block && !retry) return void setError({ action: "blocked", message: block, retry: false });
+    const route: UnsentSend["route"] = retry ? retry.route : steering ? { kind: "steer", mode: activeSteerMode } : { kind: "send" };
+    const sentPayload = retry ? retry.mentions : sentMentions(text);
+    const list = Array.isArray(props.messages) ? props.messages : [];
+    const entry: UnsentSend = retry ?? {
+      id: `unsent:${++unsentSeq.current}`,
+      conversation: asked,
+      text,
+      chips: mentionsInText(text, held),
+      mentions: sentPayload,
+      route,
+      reason: "",
+      sending: false,
+      after: list.length ? String(list[list.length - 1].id ?? "") || null : null,
+    };
+    const failed = (reason: string) => {
+      if (avatar) return void setError({ action: "send", message: reason });
+      stepUnsent({ type: "failed", entry: { ...entry, reason } });
+      // From the message box: its words and chips are in the thread now (only if still there).
+      if (!retry && latest.current.conversation === asked && latest.current.draft === text) {
+        props.onDraftChange("");
+        if (entry.chips.length) setMentions((now) => mentionsAfterSend(now, entry.chips, []));
+      }
+    };
+    if (block) return failed(block);
+    // Guidance written for a run that has ended is not turned into a new message behind the person's back.
+    if (route.kind === "steer" && !steer) return failed("The run this message was written for has ended. Edit it to send it as a new message.");
     const sequence = ++sendSequenceRef.current;
+    const abort = new AbortController();
+    if (route.kind === "send") sendAbortRef.current = abort;
     sendInFlightRef.current = true;
     setError(null);
     setSteerStatus(null);
     setSendPending(true);
-    const held = mentionsOn ? mentions : [];
+    if (retry) stepUnsent({ type: "retrying", id: retry.id });
+    const current = () => mountedRef.current && sendSequenceRef.current === sequence;
     try {
-      const result = await steer.onSteer(draft, mode, { mentions: sentMentions(draft) });
-      if (!mountedRef.current || sendSequenceRef.current !== sequence) return;
-      // A 200 with accepted:false is a REFUSAL, not a queue: saying "Queued"
-      // over it would lie (SteerComposer's rule).
-      if (!result?.accepted && !result?.duplicate) {
-        setError({
-          action: "steer",
-          message: "the gateway did not accept this message (accepted=false).",
-        });
-        return;
+      let result: unknown;
+      if (route.kind === "steer" && steer) {
+        const answer = await steer.onSteer(text, route.mode, { mentions: sentPayload });
+        // A 200 with accepted:false is a REFUSAL, not a queue: saying "Queued" over it would lie
+        // (SteerComposer's rule).
+        if (!answer?.accepted && !answer?.duplicate) throw new Error("The gateway did not accept this message.");
+        if (current()) setSteerStatus({ mode: route.mode, ...(typeof answer.seq === "number" ? { seq: answer.seq } : {}), duplicate: Boolean(answer.duplicate) });
+        // A steer whose mentions stopped partway keeps the words with its unsent chips (the resend).
+        if (current() && !retry && !unsentMentionsOf(answer)?.length) props.onDraftChange("");
+        result = answer;
+      } else {
+        result = await props.onSend(text, { signal: abort.signal, mentions: sentPayload });
       }
-      setSteerStatus({
-        mode,
-        ...(typeof result.seq === "number" ? { seq: result.seq } : {}),
-        duplicate: Boolean(result.duplicate),
-      });
-      settleMentions(held, result, false);
-      // A steer whose mentions stopped partway keeps the words with its unsent chips (the resend).
-      if (!unsentMentionsOf(result)?.length) props.onDraftChange("");
+      if (retry) {
+        stepUnsent({ type: "sent", id: retry.id });
+        // The message went, some of its mentions did not: their chips and the words back in the
+        // box for the resend, and the notice says so (never dropped silently).
+        const keep = unsentMentionsOf(result);
+        if (keep?.length && current()) {
+          const names = new Set(keep.map((m) => `${m.kind}:${m.id}`));
+          restore(retry.text, retry.chips.filter((c) => names.has(`${c.kind}:${c.id}`)));
+          setError({ action: "partial", message: "Not everyone you named got it. Their names are back in the message box.", retry: true });
+        }
+      } else if (current()) settleMentions(held, result, false);
     } catch (reason) {
-      if (mountedRef.current && sendSequenceRef.current === sequence) {
-        setError({ action: "steer", message: messageFor(reason) });
-        settleMentions(held, reason, true);
+      if (abort.signal.aborted || isStoppedSend(reason)) {
+        if (retry) stepUnsent({ type: "stopped", id: retry.id });
+        else if (current()) settleMentions(held, reason, true);
+      } else if (unsentMentionsOf(reason) !== null) {
+        // The host says the message went and only some of its mentions did not (the one explicit signal).
+        if (retry) {
+          stepUnsent({ type: "drop", id: retry.id });
+          const keep = unsentMentionsOf(reason) ?? [];
+          const names = new Set(keep.map((m) => `${m.kind}:${m.id}`));
+          if (current() && keep.length) restore(retry.text, retry.chips.filter((c) => names.has(`${c.kind}:${c.id}`)));
+        }
+        if (current()) {
+          setError({ action: "partial", message: messageFor(reason), retry: Boolean(unsentMentionsOf(reason)?.length) });
+          if (!retry) settleMentions(held, reason, true);
+        }
+      } else if (mountedRef.current) {
+        failed(messageFor(reason));
       }
     } finally {
-      if (mountedRef.current && sendSequenceRef.current === sequence) {
+      if (sendAbortRef.current === abort) sendAbortRef.current = null;
+      if (current()) {
         sendInFlightRef.current = false;
         setSendPending(false);
       }
@@ -549,44 +675,83 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
   const submit = async () => {
     const draft = String(props.draft || "");
     if (disabled || sendInFlightRef.current || !draft.trim()) return;
-    if (steering) return void submitSteer(draft);
-    if (!props.sendWhileBusy && props.busy) return;
-    const block = attachmentItems.length
-      ? unattachedSendBlock(attachmentItems)
-      : null;
-    if (block) {
-      setError({ action: "send", message: block });
-      return;
-    }
-    const sequence = ++sendSequenceRef.current;
-    const abort = new AbortController();
-    sendAbortRef.current = abort;
-    sendInFlightRef.current = true;
-    setError(null);
-    setSteerStatus(null);
-    setSendPending(true);
-    const held = mentionsOn ? mentions : [];
-    try {
-      const result = await props.onSend(draft, { signal: abort.signal, mentions: sentMentions(draft) });
-      if (mountedRef.current && sendSequenceRef.current === sequence) settleMentions(held, result, false);
-    } catch (reason) {
-      // Draft stays controlled by the host and is deliberately not cleared.
-      // A send the user stopped is not a failure to report.
-      if (
-        mountedRef.current &&
-        sendSequenceRef.current === sequence &&
-        !abort.signal.aborted
-      )
-        setError({ action: "send", message: messageFor(reason) });
-      if (mountedRef.current && sendSequenceRef.current === sequence) settleMentions(held, reason, true);
-    } finally {
-      if (sendAbortRef.current === abort) sendAbortRef.current = null;
-      if (mountedRef.current && sendSequenceRef.current === sequence) {
-        sendInFlightRef.current = false;
-        setSendPending(false);
-      }
-    }
+    if (!steering && !props.sendWhileBusy && props.busy) return;
+    await deliver(draft, mentionsOn ? mentions : [], null);
   };
+
+  // The words (and chips) back in the message box, after what is there; focus follows.
+  const composerField = () => sectionRef.current?.querySelector<HTMLTextAreaElement>(".pc-workflow-chat__composer textarea") ?? null;
+  const restore = (text: string, chips: readonly ChatMention[]) => {
+    const now = String(latest.current.draft || "");
+    const before = now.trim() ? `${now.replace(/\s+$/, "")}\n` : "";
+    const next = before + text;
+    props.onDraftChange(next);
+    if (mentionsOn && chips.length) setMentions((list) => mentionsWithInserted(next, list, before.length, chips));
+  };
+  const focusComposer = () => {
+    if (typeof window === "undefined") return;
+    window.setTimeout(() => composerField()?.focus(), 0);
+  };
+  // A message that could not be sent: Retry (the same words and mentions, once, by its own route),
+  // Edit (back in the box, focus there), Delete (focus to the message box).
+  const entryOf = (m: ChatMessage) => unsentRef.current.find((e) => e.id === m.id && e.conversation === conversation);
+  const retryUnsent = (m: ChatMessage) => {
+    const entry = entryOf(m);
+    if (!entry || entry.sending || disabled || sendInFlightRef.current) return;
+    // The same gating as the composer's Send: a new message only when the chat takes one now (never
+    // `onSend` during a busy run unless `sendWhileBusy`); guidance only while the run can be steered.
+    if (entry.route.kind === "send" && props.busy && !props.sendWhileBusy) return;
+    void deliver(entry.text, [], entry);
+  };
+  const editUnsent = (m: ChatMessage) => {
+    const entry = entryOf(m);
+    if (!entry || entry.sending) return;
+    restore(entry.text, entry.chips);
+    stepUnsent({ type: "drop", id: entry.id });
+    focusComposer();
+  };
+  const discardUnsent = (m: ChatMessage) => {
+    const entry = entryOf(m);
+    if (!entry || entry.sending) return;
+    stepUnsent({ type: "drop", id: entry.id });
+    focusComposer();
+  };
+  const unsentActions = useRef({ retry: retryUnsent, edit: editUnsent, discard: discardUnsent });
+  unsentActions.current = { retry: retryUnsent, edit: editUnsent, discard: discardUnsent };
+  // The message that went after all (a user message with its words AFTER its place) leaves no copy.
+  useEffect(() => {
+    const list = Array.isArray(props.messages) ? props.messages : [];
+    setUnsent((all) => {
+      const next = all.filter((e) => e.conversation !== conversation || e.sending || !unsentArrived(list, e));
+      return next.length === all.length ? all : next;
+    });
+  }, [props.messages, conversation]);
+  // Without a key, a conversation left is a conversation gone: its copies go with it.
+  const lastConversation = useRef(conversation);
+  useEffect(() => {
+    const before = lastConversation.current;
+    lastConversation.current = conversation;
+    if (before !== conversation && before.startsWith("epoch:")) stepUnsent({ type: "drop_conversation", conversation: before });
+  }, [conversation]);
+  // Retry is disabled exactly when its handler would refuse, with the reason in words.
+  const unsentBlocked = (m: ChatMessage): string | false => {
+    const entry = unsent.find((e) => e.id === m.id && e.conversation === conversation);
+    if (disabled) return "Sending is unavailable right now.";
+    if (sendPending) return "Another message is being sent.";
+    if (!entry) return false;
+    if (entry.route.kind === "send" && props.busy && !props.sendWhileBusy) return "Wait for the current run to finish to send this again.";
+    return false;
+  };
+  const threadMessages = useMemo(() => {
+    const here = unsent.filter((e) => e.conversation === conversation);
+    return withUnsentMessages<ChatMessage>(transcript.messages, here, (e) => ({
+      id: e.id,
+      role: "user",
+      content: e.text,
+      ...(e.mentions.length ? { mentions: e.mentions } : {}),
+      unsent: { reason: e.reason, ...(e.sending ? { sending: true } : {}) },
+    }));
+  }, [transcript.messages, unsent, conversation]);
 
   const cancel = async () => {
     if (disabled || cancelInFlightRef.current || !props.onCancel) return;
@@ -631,7 +796,7 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
 
   const retry = () => {
     if (!error) return;
-    if (error.action === "send" || error.action === "steer") void submit();
+    if (error.action === "send" || error.action === "partial") void submit();
     if (error.action === "cancel") void cancel();
     if (error.action === "attach") void attach();
   };
@@ -775,7 +940,7 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       ) : null}
       <div className="pc-workflow-chat__transcript">
         <ArtifactFetchContext.Provider
-          key={props.attachmentScope}
+          key={attachmentScope}
           value={artifactFetch}
         >
           {transcript.error && (
@@ -788,6 +953,7 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
           )}
           {props.avatarConversation ? <AvatarConversation
             {...props.avatarConversation}
+            sessionKey={props.avatarConversation.sessionKey ?? keyed ?? ""}
             messages={transcript.messages}
             messageProps={{ ...props.messageProps,
               ...(props.messageProps?.renderFooter ? { renderFooter: (m) => props.messageProps!.renderFooter!(props.messages.find((original) => original === m || (original.id && original.id === m.id)) || m) } : {}),
@@ -799,13 +965,27 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
               {blocked ? <div className="pc-workflow-chat__blocked" role="status">{props.blockedNotice}</div> : null}
             </>}
           /> : <ChatThread
-            messages={transcript.messages}
+            messages={threadMessages}
             empty={props.emptyState}
             autoScroll
             openAt={props.openAt}
+            showErrors={showErrors}
+            onShowErrorsChange={(next) => {
+              setOwnShowErrors({ conversation, show: next });
+              props.onShowErrorsChange?.(next);
+            }}
+            {...(props.errorWords ? { errorWords: props.errorWords } : {})}
+            {...(props.keepVisible ? { keepVisible: props.keepVisible } : {})}
+            {...(props.unreadIds ? { unreadIds: props.unreadIds } : {})}
+            {...(props.renderUnreadMarker ? { renderUnreadMarker: props.renderUnreadMarker } : {})}
             {...(props.earlier ? { earlier: props.earlier } : {})}
             messageProps={{
               ...props.messageProps,
+              onRetryUnsent: (m) => unsentActions.current.retry(m),
+              onEditUnsent: (m) => unsentActions.current.edit(m),
+              onDiscardUnsent: (m) => unsentActions.current.discard(m),
+              unsentDisabled: unsentBlocked,
+              ...(props.unsentWords ? { unsentWords: props.unsentWords } : {}),
               ...(props.messageProps?.renderFooter
                 ? {
                     renderFooter: (m) =>
@@ -849,21 +1029,17 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       {error ? (
         <div className="pc-workflow-chat__error" role="alert">
           <span>
-            Could not{" "}
-            {error.action === "send"
-              ? "send this message"
-              : error.action === "steer"
-                ? props.avatarConversation ? "send this message" : activeSteerMode === "queue"
-                  ? "queue this message"
-                  : "steer the run"
-                : error.action === "attach"
-                  ? "attach a file"
-                  : error.action === "toolbar"
-                    ? "complete that action"
-                    : "stop the run"}
-            : {error.message}
+            {{
+              send: "Could not send this message: ",
+              blocked: "",
+              attach: "Could not attach a file: ",
+              toolbar: "Could not complete that action: ",
+              cancel: "Could not stop the run: ",
+              partial: "Your message was sent, but: ",
+            }[error.action]}
+            {error.message}
           </span>
-          {error.action !== "toolbar" ? (
+          {error.action !== "toolbar" && error.retry !== false ? (
             <button type="button" onClick={retry} disabled={disabled}>
               Try again
             </button>
@@ -882,7 +1058,7 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
                 mentions,
                 onMentionsChange: setMentions,
                 mentionNotice: props.mentionNotice,
-                mentionSessionKey: props.mentionSessionKey,
+                mentionSessionKey,
                 mentionsUnavailable: props.mentionsUnavailable,
                 mentionStatus: props.mentionStatus,
               }

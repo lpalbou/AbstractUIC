@@ -9,7 +9,8 @@ automations:
 
 | Piece | Package | What it does |
 | --- | --- | --- |
-| `AutomationPanel` | `ui-kit` | One automation: its definition, its controls, its runs as chat pairs, and the answers to runs that wait for you |
+| `AutomationHeaderCard` + `AutomationChat` | `ui-kit` + `panel-chat` | One automation: its header card (state, buttons, parameter chips), then its runs as the shared chat thread |
+| `AutomationPanel` | `ui-kit` | Deprecated (0.9.32): the older one-automation view; use `AutomationHeaderCard` + `AutomationChat` |
 | `AfScheduleDialog` | `ui-kit` | Creates an automation; builds the `POST /api/gateway/automations` body |
 | `createAutomationsClient()` | `ui-kit` | One method per Gateway automation route; injected `fetch`; typed errors |
 | `ScheduleThisAction` | `panel-chat` | A "Schedule this…" button for a chat header slot |
@@ -139,13 +140,31 @@ reason sentence, which is its failure card.
 The thread opens at the first unseen answer, else at the newest run's task (`automationOpening`,
 decided once per automation). There is no block above the thread. Earlier runs load from the thread's
 own "Earlier runs (N more)" control or the person's scroll to the top (`ChatThread` `earlier`), and
-the person's place is kept. A composer ("Talk about its latest run") only when the host passes
+the person's place is kept. Earlier failed runs are hidden with their task (the thread's general rule,
+`chatHiddenErrors`): one line at the top says "28 failed runs hidden, 12 new · Show"; the newest run
+always shows. An unseen failed run is hidden like the others and counted as new; the line is its
+"New" marker: once the line has been on screen (the same dwell as any marker), the hidden unseen
+runs it counts are acknowledged in order (one `onSeen` call for the highest cursor reached, however
+many), so newer visible results can be acknowledged too. In a person's words: hidden failed runs
+you had not seen count as seen once the line that counts them has been on your screen; the line
+keeps saying "12 new" until you leave the automation, and the next visit no longer counts them. A run
+loaded later is new again until the line is on screen again. The thread does not
+open on a run it hides, and does not read a hidden run's input files until it is shown
+(`showErrors` / `onShowErrorsChange` to remember the choice). The automation's id is the chat's
+`conversationKey`. A host's own
+actions on a run (Discuss this run, its files, its ledger) go in the run's task footer through
+`renderRunActions(row)`. A composer ("Talk about its latest run") only when the host passes
 `onTalk(text, index)`; a host that draws its header inside the chat passes `header`. The chat has
 no day separator: each card's stamp says its day ("Yesterday · 08:13 PM", "Nov 10 · 12:06 AM").
 
 ## AutomationPanel
 
-For hosts on a frozen snapshot (AbstractCode web). New hosts mount the two pieces above.
+**Deprecated** (ui-kit 0.9.32; kept working, removed in a later release). It has its own list, not
+the chat thread, so it has none of the thread's general behaviours (jump buttons, hidden errors).
+Replace it with `AutomationHeaderCard` (header, buttons, chips, Details) + `AutomationChat` (the
+runs): the run controls go through the header card, the host's per-run actions through
+`AutomationChat` `renderRunActions(row)`, read-aloud through `messageProps`, the host's other parts
+(an occurrences list, a folder pane, an error) in its `header` / `footer` slots.
 
 Occurrences read as a **chat**: each run's trigger turn and answer turn is the shared
 `ChatMessageCard` (a user card titled "Trigger", an assistant card titled "Automation", with the

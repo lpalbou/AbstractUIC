@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { mount } from "./hook_harness.mjs";
+import { mount, find, walk } from "./hook_harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pc = await import(join(here, "..", "dist", "index.js"));
@@ -114,7 +114,34 @@ const summary = {
   attention: { pending_waits: 0, unread: true, unseen_count: 1, cursor: "att1:7", items: [{ kind: "notify", automation_id: "auto-1", run_id: "run-7", index: 7, at: done(7), title: "Briefing 7", cursor: "att1:7" }], waits: [] },
 };
 const done8 = rows.slice(0, 7);
-const html = (extra = {}) => renderToStaticMarkup(h(AutomationChat, { summary, occurrences: done8, ...extra }));
+// Earlier failed runs shown (the markup below checks every run); hidden by default: see "hidden failed runs".
+const html = (extra = {}) => renderToStaticMarkup(h(AutomationChat, { summary, occurrences: done8, showErrors: true, ...extra }));
+{
+  // --- hidden failed runs (operator 2026-12-13): by default runs 2 and 3 (failed, not the newest,
+  // not unseen) are hidden WITH their task; ONE toggle says how many, in the automation's noun.
+  const hidden = renderToStaticMarkup(h(AutomationChat, { summary, occurrences: done8 }));
+  check("hidden: no failed card, no task of a failed run", !hidden.includes("pc-chat-item--error") && !hidden.includes('data-run-id="run-2"') && !hidden.includes('data-run-id="run-3"'));
+  check("hidden: the other runs all show", (hidden.match(/class="pc-chat-item pc-chat-item--user"/g) || []).length === 5);
+  check("hidden: one toggle, '2 failed runs hidden · Show', a real button", hidden.includes(">2 failed runs hidden</span>") && (hidden.match(/data-action="toggle-errors"/g) || []).length === 1 && hidden.includes('aria-expanded="false"'));
+  // The newest run failed: it shows (it is what just happened); an unseen failed run shows too.
+  const newestFailed = [...done8, row(8, { status: "failed", answer: "", failure: { reason_code: "x", message: "Run 8 broke." } })];
+  const n = renderToStaticMarkup(h(AutomationChat, { summary, occurrences: newestFailed }));
+  check("hidden: the newest run failed: shown, with its task", n.includes("Run 8 broke.") && n.includes('data-run-id="run-8"') && n.includes(">2 failed runs hidden</span>"));
+  // Unseen failed runs are hidden like the others (2026-12-13 review: kept visible, 28 of them were
+  // the operator's screenshot again, and their "New" counted as seen with nobody reading): the line
+  // says how many of the hidden are new; a hidden run draws no "New" marker, so nothing hidden is
+  // ever marked seen; Show draws them.
+  const item = (i) => ({ ...summary.attention.items[0], run_id: `run-${i}`, index: i, cursor: `att1:${i}` });
+  const unseen23 = { ...summary, attention: { ...summary.attention, unseen_count: 2, items: [item(2), item(3)] } };
+  const u = renderToStaticMarkup(h(AutomationChat, { summary: unseen23, occurrences: done8 }));
+  check("unseen: two unseen failed runs are hidden too, the line counts them", !u.includes("The agent failed: model not found.") && !u.includes("The gateway could not start the run.") && u.includes(">2 failed runs hidden, 2 new<"), u.match(/pc-chat-errors__label[^<]*<\/span>|>[^<]*failed run[^<]*</g));
+  check("unseen: no New marker of a hidden run is drawn (nothing hidden is marked seen)", !u.includes('data-unseen="2"') && !u.includes('data-unseen="3"'));
+  const shownU = renderToStaticMarkup(h(AutomationChat, { summary: unseen23, occurrences: done8, showErrors: true }));
+  check("unseen: Show draws them with their New", shownU.includes('data-unseen="2"') && shownU.includes('data-unseen="3"') && /failed runs? shown<\/span>/.test(shownU));
+  const mixed = { ...summary, attention: { ...summary.attention, unseen_count: 2, items: [item(2), summary.attention.items[0]] } };
+  const m = renderToStaticMarkup(h(AutomationChat, { summary: mixed, occurrences: done8 }));
+  check("unseen: a visible unseen result keeps its New; the hidden one is counted", m.includes('data-unseen="7"') && !m.includes('data-unseen="2"') && m.includes(">2 failed runs hidden, 1 new<"));
+}
 {
   const plain = html();
   check("markup: the shared chat (WorkflowChat), the run cards are chat message cards", plain.startsWith('<section class="pc-workflow-chat pc-automation-chat"') && (plain.match(/class="pc-chat-item pc-chat-item--user"/g) || []).length === 7);
@@ -187,6 +214,91 @@ function surface(count, { rowHeight = 200, clientHeight = 300 } = {}) {
   n = 7;
   t.rerender({ messages: [msg("run:r0:asked", "user", "Task zero"), msg("run:r0", "assistant", "Answer zero"), ...runs], earlier: null });
   check("thread: the place is kept when the earlier messages arrive", list.scrollTop === 410, String(list.scrollTop));
+}
+
+// --- seen: the errors line is the hidden unseen runs' "New" (2026-12-13 review round 3) -------------
+{
+  const N = (n) => {
+    const rs = [row(1)];
+    for (let i = 2; i < n + 2; i++) rs.push(row(i, { status: "failed", answer: "", failure: { reason_code: "x", message: `Run ${i} failed.` } }));
+    rs.push(row(n + 2));
+    const items = rs.slice(1).map((r) => ({ kind: "notify", automation_id: "auto-s", run_id: r.run_id, index: r.index, at: done(r.index), title: "", cursor: `c${String(r.index).padStart(4, "0")}` }));
+    return { rows: rs, summary: { ...summary, automation_id: "auto-s", occurrence_count: rs.length, attention: { ...summary.attention, unseen_count: items.length, items } } };
+  };
+  const wcOf = (t) => find(t.tree, (n) => n.type === pc.WorkflowChat);
+  const markerOf = (node) => [...walk(node)].find((n) => n.props && typeof n.props.onConsume === "function");
+  const scene = async (n, reRead) => {
+    const { rows: rs, summary: sm } = N(n);
+    const seen = [];
+    const t = mount(AutomationChat, { summary: sm, occurrences: rs, onSeen: async (c) => { seen.push(c); } });
+    const wc = wcOf(t);
+    const hiddenIds = rs.slice(1, -1).map((r) => `run:${r.run_id}`);
+    check(`seen(${n}): every unseen failed run is counted as unread`, hiddenIds.every((id) => wc.props.unreadIds.includes(id)));
+    // The line has been on screen: its marker consumes exactly the runs it counts.
+    const mk = markerOf(wc.props.renderUnreadMarker?.(hiddenIds));
+    check(`seen(${n}): the line carries a marker`, Boolean(mk));
+    mk?.props.onConsume();
+    t.render();
+    await t.settle();
+    check(`seen(${n}): the hidden runs are acknowledged without pressing Show, in ONE /seen call`, seen.length === 1 && seen[0] === sm.attention.items[n - 1].cursor, seen);
+    check(`seen(${n}): the line keeps counting them as new for the rest of the visit (readable)`, hiddenIds.every((id) => wcOf(t).props.unreadIds.includes(id)));
+    // The newer visible unseen run: its own "New" marker, then it is acknowledged too.
+    const newest = rs[rs.length - 1];
+    const foot = wcOf(t).props.messageProps.renderFooter({ id: `run:${newest.run_id}`, role: "assistant", content: "x" });
+    const fm = markerOf(foot);
+    check(`seen(${n}): the newer run's New carries a marker`, Boolean(fm));
+    fm?.props.onConsume();
+    t.render();
+    await t.settle();
+    check(`seen(${n}): the newer visible run is acknowledged after them`, seen.length === 2 && seen[1] === sm.attention.items[n].cursor, seen);
+    if (reRead) {
+      // A host that re-reads after /seen: nothing unseen left, no further call, no loop.
+      t.rerender({ summary: { ...sm, attention: { ...sm.attention, unseen_count: 0, items: [] } } });
+      await t.settle();
+      t.render();
+      await t.settle();
+      check("seen: a re-reading host gets no further /seen call", seen.length === 2);
+      // A later visit: only what the host still serves as unseen counts.
+      const later = mount(AutomationChat, { summary: { ...sm, attention: { ...sm.attention, unseen_count: 0, items: [] } }, occurrences: rs, onSeen: async (c) => { seen.push(c); } });
+      check("seen: a later visit shows no new for runs already acknowledged", wcOf(later).props.unreadIds.length === 0);
+      // A failed run that arrives later, unseen: new again; the line must be on screen again.
+      const late = row(n + 3, { status: "failed", answer: "", failure: { reason_code: "x", message: "late" } });
+      const after = { ...sm, attention: { ...sm.attention, unseen_count: 1, items: [{ kind: "notify", automation_id: "auto-s", run_id: late.run_id, index: late.index, at: done(late.index), title: "", cursor: "c9999" }] } };
+      t.rerender({ summary: after, occurrences: [...rs, late, row(n + 4)] });
+      await t.settle();
+      check("seen: a run loaded later is new again (never acknowledged by the earlier line)", wcOf(t).props.unreadIds.includes(`run:${late.run_id}`) && seen.length === 2);
+    }
+  };
+  await scene(28, true);
+  {
+    // Never ahead of the truth: an older unseen VISIBLE result not on screen yet blocks /seen; the
+    // hidden runs keep counting as new on the line.
+    const { rows: rs, summary: sm } = N(5);
+    const first = { kind: "notify", automation_id: "auto-s", run_id: "run-1", index: 1, at: done(1), title: "", cursor: "c0001" };
+    const sm2 = { ...sm, attention: { ...sm.attention, items: [first, ...sm.attention.items] } };
+    const seen = [];
+    const t = mount(AutomationChat, { summary: sm2, occurrences: rs, onSeen: async (c) => { seen.push(c); } });
+    const hiddenIds = rs.slice(1, -1).map((r) => `run:${r.run_id}`);
+    markerOf(wcOf(t).props.renderUnreadMarker?.(hiddenIds))?.props.onConsume();
+    t.render();
+    await t.settle();
+    check("seen: an older unseen visible result not seen yet → no /seen, the hidden runs still new", seen.length === 0 && hiddenIds.every((id) => wcOf(t).props.unreadIds.includes(id)), seen);
+  }
+  await scene(400, false);
+}
+
+// --- a hidden run's input files are read when it is shown -----------------------------------------
+{
+  const reads = [];
+  const fetchGateway = async (path) => { reads.push(path); return new Response(JSON.stringify({ input_data: {} }), { headers: { "Content-Type": "application/json" } }); };
+  const t = mount(AutomationChat, { summary, occurrences: done8, fetchGateway });
+  await t.settle();
+  const read = (i) => reads.some((p) => p.includes(`runs/run-${i}/input_data`));
+  check("inputs: shown runs are read, hidden failed runs are not", read(1) && read(7) && !read(2) && !read(3), reads);
+  find(t.tree, (n) => n.type === pc.WorkflowChat).props.onShowErrorsChange(true);
+  t.render();
+  await t.settle();
+  check("inputs: Show reads them", read(2) && read(3), reads);
 }
 
 if (failures) {

@@ -121,6 +121,11 @@ Components that sit in panes of different widths adapt to the pane, not the wind
 component works in a narrow desktop pane and on a phone. The narrow layouts start only where the
 desktop layout no longer fits, so a 420 px desktop drawer keeps the desktop layout.
 
+Browser floor: container queries (Chrome/Edge 105, Safari 16, Firefox 110). Older browsers get the
+default (wide) layout of each component. One exception to the 360 px rule: the chat thread's jump
+buttons switch to their bottom band below 480 px (`@container pc-thread (max-width: 479.98px)`),
+because the thread's 40 px gutter for them would not leave room for the messages.
+
 | Container | Element | Narrow layout |
 |---|---|---|
 | `pc-thread` | `.pc-chat-thread` | below 360 px: full-width bubbles, stacked tool rows (also below 480 px of viewport) |
