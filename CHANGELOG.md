@@ -9,8 +9,10 @@ ships.
 
 ## Unreleased
 
-Packages: `@abstractframework/panel-chat` (next 0.9.17) and `@abstractframework/ui-kit` (next 0.9.32), not
-bumped yet.
+## 0.10.27 - 2026-12-13
+
+Packages: `@abstractframework/panel-chat` 0.9.17 (from 0.9.16) and `@abstractframework/ui-kit` 0.9.32 (from 0.9.31).
+Other packages retain their versions.
 
 What hosts get and must do:
 - Hosts on `WorkflowChat`, `AutomationChat`, `AssistantPanel`, the Docs assistant (AbstractAssistant web,
