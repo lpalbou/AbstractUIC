@@ -5,7 +5,8 @@ export { mentionSendPayload, mentionResend, mentionsStoppedError, uniqueMentions
 export { chatAuthorOf, chatAuthorView, type ChatAuthor, type ChatAuthorKind, type ChatAvatarLook } from "./chat_author.js";
 export { ChatAuthorMark, type ChatAuthorMarkProps } from "./author_mark.js";
 export { ChatMentionChip, MENTION_CARD_REST_MS, type ChatMentionChipProps } from "./mention_chip.js";
-export { ChatThread, type ChatThreadProps } from "./chat_thread.js";
+export { ChatThread, CHAT_ERROR_WORDS, CHAT_JUMP_WORDS, chatHiddenErrors, type ChatErrorWords, type ChatThreadProps } from "./chat_thread.js";
+export { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentWords } from "./chat_unsent.js";
 export {
   ChatMessageCard,
   type ChatMessage,

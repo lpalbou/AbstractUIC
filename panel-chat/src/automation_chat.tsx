@@ -46,6 +46,7 @@ import { runInputFiles } from "./automation_markdown.js";
 import { RunContextDialog, type RunContextReader, type RunContextTarget } from "./run_context.js";
 import { WORKFLOW_INTERACTION_LABELS, type WorkflowInteraction } from "./workflow_interaction.js";
 import { WorkflowChat } from "./workflow_chat.js";
+import { chatHiddenErrors } from "./chat_thread.js";
 import type { GatewayFetch } from "./workspace_browser.js";
 
 const T = AUTOMATION_EDIT_WORDS.thread;
@@ -59,6 +60,9 @@ export const AUTOMATION_NOTE_KIND = "automation_note";
 
 /** A run that has not answered yet: admitted (queued), running, retrying after a failed attempt. */
 const IN_FLIGHT = new Set(["admitted", "running", "backoff"]);
+
+/** The errors toggle's noun in an automation's thread ("28 failed runs hidden"). */
+export const AUTOMATION_CHAT_ERROR_WORDS = { one: "failed run", many: "failed runs" } as const;
 
 /** The files a run was handed, by run (`runInputFiles`): only "ready" ones are shown. */
 export type AutomationRunInputs = ReadonlyMap<string, MessageArtifact[]>;
@@ -87,6 +91,8 @@ export function automationChatMessages(rows: readonly OccurrenceRow[], opts: { c
       title: T.task_title,
       content: task.trim() ? task : r.trigger.summary,
       ts: r.fired_at,
+      // One turn per run: an earlier failed run is hidden with its task (`chatHiddenErrors`).
+      turnKey: r.run_id,
       ...(handed && handed.length ? { artifactRefs: handed } : {}),
     });
     const id = automationAnswerMessageId(r.run_id);
@@ -98,13 +104,13 @@ export function automationChatMessages(rows: readonly OccurrenceRow[], opts: { c
     const files: MessageArtifact[] = handed === null && opts.inputs ? [] : r.artifacts
       .filter((a) => !handedIds.has(a.artifact_id))
       .map((a) => ({ id: a.artifact_id, runId: r.run_id, ...(a.name && a.name !== a.artifact_id ? { name: a.name } : {}) }));
-    const withFiles = files.length ? { artifactRefs: files } : {};
+    const withFiles = { turnKey: r.run_id, ...(files.length ? { artifactRefs: files } : {}) };
     if (v.tone === "failed") {
       out.push({ id, role: "system", level: "error", title: STATUS_LABELS.failed, content: answer.trim() ? answer : r.failure?.message?.trim() || T.failed, ...(ts ? { ts } : {}), ...withFiles });
     } else if (v.tone === "waiting" && r.waits.length && !answer.trim() && opts.asked === r.run_id) {
       continue;
     } else if (inFlight || (v.tone === "waiting" && !answer.trim())) {
-      out.push({ id, role: "assistant", title: T.answer_title, content: "", live: { callId: `${r.run_id}:live`, reasoning: "", label: v.tone === "waiting" ? T.waiting : AUTOMATION_EDIT_WORDS.run.working } });
+      out.push({ id, role: "assistant", title: T.answer_title, turnKey: r.run_id, content: "", live: { callId: `${r.run_id}:live`, reasoning: "", label: v.tone === "waiting" ? T.waiting : AUTOMATION_EDIT_WORDS.run.working } });
     } else if (answer.trim()) {
       out.push({ id, role: "assistant", title: T.answer_title, content: answer, ...(ts ? { ts } : {}), ...withFiles });
     } else {
@@ -197,6 +203,14 @@ export type AutomationChatProps = {
   nowMs?: number;
   /** The host's notes under the thread (an error, "a run is waiting"). */
   footer?: React.ReactNode;
+  /**
+   * The host's own actions on one run (e.g. Discuss this run, its files, its ledger), drawn in the
+   * run's task footer after Context. Small buttons; null for none.
+   */
+  renderRunActions?: (row: OccurrenceRow) => React.ReactNode;
+  /** Earlier failed runs shown or hidden (default hidden; the newest run always shows; unseen failed runs are hidden and counted as new). */
+  showErrors?: boolean;
+  onShowErrorsChange?: (show: boolean) => void;
   className?: string;
 };
 
@@ -206,30 +220,10 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
   const id = summary.automation_id;
   const artifactFetch = useMemo<AfGatewayFetch | undefined>(() => (props.fetchGateway ? boundedArtifactFetch(props.fetchGateway) : undefined), [props.fetchGateway]);
 
-  // The files each loaded run was handed (its `input_data`), read once per run; the reads of one
-  // page land together (one render, not one per run). A read that fails shows NOTHING on the
-  // message (operator 2026-11-28: a run the gateway no longer has is not an error a person can act
-  // on; never raw error text on a message): that run's task simply has no file chips.
+  // The files each SHOWN run was handed (its `input_data`), read once per run (a hidden failed run
+  // is read when the person shows it); the reads of one page land together. A read that fails shows
+  // NOTHING on the message (operator 2026-11-28: never raw error text on a message).
   const [inputs, setInputs] = useState<Map<string, MessageArtifact[]>>(() => new Map());
-  const runKey = rows.map((r) => r.run_id).join(",");
-  useEffect(() => {
-    if (!artifactFetch) return;
-    let alive = true;
-    const todo = rows.filter((r) => !inputs.has(r.run_id)).map((r) => r.run_id);
-    if (!todo.length) return;
-    void Promise.allSettled(todo.map((runId) => runInputFiles(artifactFetch, runId))).then((got) => {
-      if (!alive) return;
-      setInputs((m) => {
-        const next = new Map(m);
-        got.forEach((g, i) => next.set(todo[i], g.status === "fulfilled" ? g.value : []));
-        return next;
-      });
-    });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [artifactFetch, runKey]);
 
   const current = summary.current_occurrence ?? null;
   const answerWait = props.onAnswerWait;
@@ -251,6 +245,12 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
     consumedRef.current.cursors.add(cursor);
     consumedChanged((n) => n + 1);
   };
+  const markConsumedMany = (cursors: readonly string[]) => {
+    if (consumedRef.current.id !== id) return;
+    let added = false;
+    for (const c of cursors) if (!consumedRef.current.cursors.has(c)) { consumedRef.current.cursors.add(c); added = true; }
+    if (added) consumedChanged((n) => n + 1);
+  };
   const ack = consumedAttentionCursor(summary, consumedRef.current.cursors);
   const onSeenRef = useRef(props.onSeen);
   onSeenRef.current = props.onSeen;
@@ -267,13 +267,64 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
     );
   });
 
+  // Earlier failed runs shown or hidden: the host's choice when it gives one, else per automation.
+  const [ownShow, setOwnShow] = useState<{ id: string; show: boolean }>({ id, show: false });
+  const show = typeof props.showErrors === "boolean" ? props.showErrors : ownShow.id === id && ownShow.show;
+  const onShowErrors = (next: boolean) => {
+    setOwnShow({ id, show: next });
+    props.onShowErrorsChange?.(next);
+  };
   // Where it opens: decided once per automation, from its first loaded runs.
   const opening = useRef<{ key: string; messageId: string } | null>(null);
   if (opening.current?.key !== id) opening.current = null;
   if (!opening.current && rows.length) {
-    const at = automationOpening(summary, rows);
+    // The thread never opens on a run it hides (an earlier failed run): such an unseen result is
+    // counted in the errors line instead.
+    const newest = rows.reduce((a, b) => (b.index > a.index ? b : a));
+    const hiddenRun = new Set(show ? [] : occurrenceViews([...rows]).filter((v) => v.tone === "failed" && v.row.run_id !== newest.run_id).map((v) => v.row.index));
+    const at = automationOpening({ attention: { ...summary.attention, items: summary.attention.items.filter((it) => !hiddenRun.has(it.index)) } }, rows);
     if (at) opening.current = { key: id, messageId: at.at === "unseen" ? automationAnswerMessageId(at.runId) : automationTaskMessageId(at.runId) };
   }
+
+  // Unseen results not acknowledged yet. An unseen FAILED run is hidden like the others and
+  // counted in the errors line ("28 failed runs hidden, 12 new"); the line is its "New" marker.
+  // The line keeps saying ", N new" for the rest of this visit (the runs it counted are acknowledged
+  // once it has been on screen, but the person must be able to read it): an unseen run, once
+  // counted, stays counted until the thread is left or the automation changes. It never runs ahead
+  // of the truth: nothing leaves the count while the visit lasts. A later visit counts only what the
+  // host still serves as unseen.
+  const visitNewRef = useRef<{ id: string; ids: Set<string> }>({ id, ids: new Set() });
+  if (visitNewRef.current.id !== id) visitNewRef.current = { id, ids: new Set() };
+  for (const r of rows) if (unseen.has(r.index)) visitNewRef.current.ids.add(automationAnswerMessageId(r.run_id));
+  const unreadIds = rows.map((r) => automationAnswerMessageId(r.run_id)).filter((mid) => visitNewRef.current.ids.has(mid));
+  const cursorOfAnswer = new Map(rows.filter((r) => unseen.has(r.index)).map((r) => [automationAnswerMessageId(r.run_id), unseen.get(r.index) as string] as const));
+  // The runs the thread hides now (the thread's own rule, on the same messages): their files are not read.
+  const hiddenRuns = useMemo(() => {
+    if (show) return new Set<string>();
+    const base = automationChatMessages(rows, { current, asked });
+    const rule = chatHiddenErrors(base, opening.current ? [opening.current.messageId] : []);
+    return new Set([...rule.hidden].map((m) => (m.id ? byMessage.get(m.id)?.run_id : undefined)).filter((x): x is string => Boolean(x)));
+  }, [rows, current, asked, show, byMessage]);
+  const hiddenKey = [...hiddenRuns].join(",");
+  const runKey = rows.map((r) => r.run_id).join(",");
+  useEffect(() => {
+    if (!artifactFetch) return;
+    let alive = true;
+    const todo = rows.filter((r) => !inputs.has(r.run_id) && !hiddenRuns.has(r.run_id)).map((r) => r.run_id);
+    if (!todo.length) return;
+    void Promise.allSettled(todo.map((runId) => runInputFiles(artifactFetch, runId))).then((got) => {
+      if (!alive) return;
+      setInputs((m) => {
+        const next = new Map(m);
+        got.forEach((g, i) => next.set(todo[i], g.status === "fulfilled" ? g.value : []));
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifactFetch, runKey, hiddenKey]);
 
   const [contextOf, setContextOf] = useState<RunContextTarget | null>(null);
   const [draft, setDraft] = useState("");
@@ -303,6 +354,7 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
               {AUTOMATION_EDIT_WORDS.context.button}
             </button>
           ) : null}
+          {props.renderRunActions?.(row) ?? null}
         </div>
       );
     }
@@ -368,6 +420,17 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
         header={props.header}
         footer={props.footer}
         interaction={interaction}
+        conversationKey={id}
+        errorWords={AUTOMATION_CHAT_ERROR_WORDS}
+        unreadIds={unreadIds}
+        // The line IS the hidden unseen runs' "New": once it has been on screen (the same dwell as
+        // any marker) exactly the runs it counts are acknowledged, so newer results can be too.
+        // Runs that arrive later change its key: the line must be on screen again.
+        renderUnreadMarker={(ids) => (
+          <VisibleContentMarker key={`${id}:line:${ids.join(",")}`} ownerKey={id} contentKey={`line:${ids.join(",")}`} enabled onConsume={() => markConsumedMany(ids.map((mid) => cursorOfAnswer.get(mid)).filter((c): c is string => Boolean(c)))} />
+        )}
+        showErrors={show}
+        onShowErrorsChange={onShowErrors}
         emptyState={<div className="pc-automation-chat__empty">{props.loading ? T.loading : T.not_run_yet}</div>}
         messageProps={messageProps}
         draft={draft}

@@ -7,7 +7,9 @@
  * - "Go to the beginning" is hidden at the very top, "Go to the latest" at the very bottom;
  * - a click jumps (smooth; instant with reduced motion); they hide a moment after the scrolling
  *   stops, and stay while pointed at or focused;
- * - `chatJumpLift`: lifted above a message's own actions they would cover, never above the thread.
+ * - constant work per scroll event: nothing in the thread is measured, the state changes only when
+ *   the visibility or the at-top / at-bottom flags change (2026-12-13 review: the measured lift
+ *   cost ~115 ms per scroll frame at 600 messages; the buttons now sit in a fixed gutter).
  * No DOM: a stand-in scroll surface behind the thread's ref. Run after `npm run build`.
  */
 import { dirname, join } from "node:path";
@@ -18,7 +20,7 @@ import { mount, byData } from "./hook_harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pc = await import(join(here, "..", "dist", "index.js"));
-const { ChatThread, CHAT_JUMP_WORDS, CHAT_JUMP_HIDE_MS, chatJumpLift } = pc;
+const { ChatThread, CHAT_JUMP_WORDS, CHAT_JUMP_HIDE_MS } = pc;
 let failures = 0;
 let checks = 0;
 const check = (name, cond, detail) => {
@@ -47,8 +49,12 @@ function surface(rows, { rowHeight = 200, clientHeight = 300 } = {}) {
     getBoundingClientRect: () => ({ top: 50, bottom: 50 + clientHeight }),
     addEventListener: (type, fn) => type === "scroll" && listeners.push(fn),
     removeEventListener() {},
-    querySelectorAll: () => [],
-    children: [],
+    measured: 0,
+    querySelectorAll: () => ((list.measured += 1), []),
+    get children() {
+      list.measured += 1;
+      return [];
+    },
     scrollTo(o) {
       list.scrolled.push(o);
       list.scrollTop = o.top;
@@ -116,16 +122,26 @@ const button = (t, action) => byData(t.tree, "data-action", action);
   globalThis.window = saved;
 }
 
-// --- never over a message's own actions ---------------------------------------------------------
-const stack = { top: 700, bottom: 772, left: 360, right: 392 };
-check("lift: nothing under them → 0", chatJumpLift(stack, [{ top: 100, bottom: 130, left: 300, right: 392 }], 60) === 0);
-check("lift: a card's copy/speaker under them → above it", chatJumpLift(stack, [{ top: 740, bottom: 770, left: 330, right: 390 }], 60) === 772 - 740 + 6);
-check("lift: a second action just above → above both", chatJumpLift(stack, [{ top: 740, bottom: 770, left: 330, right: 390 }, { top: 690, bottom: 712, left: 350, right: 380 }], 60) === 772 - 690 + 6);
-check("lift: an action beside them (not under) → 0", chatJumpLift(stack, [{ top: 740, bottom: 770, left: 100, right: 300 }], 60) === 0);
-check("lift: never above the thread's top", chatJumpLift(stack, [{ top: 640, bottom: 770, left: 330, right: 390 }], 600) === 0);
+// --- constant work per scroll event ------------------------------------------------------------
+{
+  const list = surface(600, { rowHeight: 100 });
+  const t = mount(ChatThread, { messages: Array.from({ length: 600 }, (_, i) => msg(`n${i}`, i % 2 ? "assistant" : "user", `M${i}`)), autoScroll: false });
+  t.tree.ref.current = list;
+  t.rerender({ autoScroll: true });
+  list.scrollBy(1000);
+  t.rerender({});
+  const before = jumpOf(t);
+  list.measured = 0;
+  for (let top = 1100; top < 20000; top += 37) list.scrollBy(top);
+  t.render();
+  check("scroll: nothing in the thread is measured per event", list.measured === 0, list.measured);
+  check("scroll: the buttons' state is unchanged while only the offset changes (same element props)", jumpOf(t)?.props["data-visible"] === before?.props["data-visible"] && button(t, "jump-start")?.props.hidden === false);
+  const src = (await import("node:fs")).readFileSync(join(here, "..", "src", "chat_thread.tsx"), "utf8");
+  check("source: no measured lift any more", !/chatJumpLift|--pc-jump-lift|querySelectorAll\(/.test(src));
+}
 
 if (failures) {
   console.error(`check_chat_jump: ${failures} of ${checks} checks FAILED`);
   process.exit(1);
 }
-console.log(`check_chat_jump: OK (${checks} checks: shown on the person's scroll only, hidden at their end, jump, fade, never over a message's actions)`);
+console.log(`check_chat_jump: OK (${checks} checks: shown on the person's scroll only, hidden at their end, jump, fade, constant work per scroll, a fixed spot)`);

@@ -5,7 +5,7 @@
  *
  *  A. steer: while busy the send button becomes "Steer" (or "Queue"), posts
  *     through the host's onSteer, and says "Queued (seq N)" only for an
- *     accepted steer (accepted:false is a refusal, the draft stays);
+ *     accepted steer (accepted:false is a refusal: a "Not sent" message with Retry);
  *  B. typed attachment chips + their states; Send refuses while a chip is
  *     not attached; useAttachmentUploads (refusal, failure, retry, remove,
  *     bounded concurrency);
@@ -24,7 +24,7 @@ import { mount, find, byData, textOf } from "./hook_harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pc = await import(join(here, "..", "dist", "index.js"));
-const { WorkflowChat, ChatComposer, ChatMessageCard, ComposerAttachmentChips, useAttachmentUploads, unattachedSendBlock } = pc;
+const { WorkflowChat, ChatThread, ChatComposer, ChatMessageCard, ComposerAttachmentChips, useAttachmentUploads, unattachedSendBlock } = pc;
 let failures = 0;
 let checks = 0;
 const check = (name, cond, detail) => {
@@ -37,6 +37,8 @@ const check = (name, cond, detail) => {
 const noop = () => {};
 const base = { messages: [], draft: "", onDraftChange: noop, onSend: noop };
 const composerOf = (tree) => find(tree, (n) => n.type === ChatComposer);
+// The thread's messages that could not be sent (WorkflowChat hands them to ChatThread).
+const unsentOf = (tree) => (find(tree, (n) => n.type === ChatThread)?.props.messages || []).filter((m) => m.unsent);
 const html = (props) => renderToStaticMarkup(React.createElement(WorkflowChat, { ...base, ...props }));
 
 // ---------------------------------------------------------------- A. steer
@@ -78,9 +80,9 @@ const html = (props) => renderToStaticMarkup(React.createElement(WorkflowChat, {
   drafts.length = 0;
   composerOf(h.tree).props.onSubmit();
   await h.settle();
-  const alert = textOf(find(h.tree, (n) => n.props?.role === "alert"));
-  check("A accepted:false is a refusal, not a queue", /did not accept/.test(alert) && !/Queued/.test(status()), `${alert} | ${status()}`);
-  check("A a refused steer keeps the draft", drafts.length === 0);
+  const refused = unsentOf(h.tree);
+  check("A accepted:false is a refusal, not a queue: a Not-sent message", refused.length === 1 && /did not accept/.test(refused[0].unsent.reason) && refused[0].content === "go right" && !/Queued/.test(status()), `${JSON.stringify(refused[0]?.unsent)} | ${status()}`);
+  check("A a refused steer's words leave the box for the thread", drafts.at(-1) === "");
   // Parked run: delivery at next wake.
   const p = mount(WorkflowChat, { ...props, steer: { ...props.steer, modes: undefined, parked: true, onSteer: async () => ({ accepted: true, seq: 3 }) } });
   check("A one mode: no mode switch", !byData(p.tree, "data-steer-mode", "guide"));
@@ -125,7 +127,8 @@ const html = (props) => renderToStaticMarkup(React.createElement(WorkflowChat, {
   const h = mount(WorkflowChat, { ...base, draft: "hi", onSend: () => void (sent += 1), attachmentItems: [items[0], items[2]] });
   composerOf(h.tree).props.onSubmit();
   await h.settle();
-  check("B send blocked while a file uploads", sent === 0 && /Wait for 1 file to finish uploading/.test(textOf(find(h.tree, (n) => n.props?.role === "alert"))));
+  // Nothing was attempted: the composer's notice, the box untouched, no "Not sent" message.
+  check("B send blocked while a file uploads: the composer's notice, no Not-sent message", sent === 0 && /Wait for 1 file to finish uploading/.test(textOf(find(h.tree, (n) => n.props?.role === "alert"))) && unsentOf(h.tree).length === 0);
   h.rerender({ attachmentItems: [items[0]] });
   composerOf(h.tree).props.onSubmit();
   await h.settle();

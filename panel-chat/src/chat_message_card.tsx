@@ -1,6 +1,6 @@
 import {MessageArtifactChip, type MessageArtifact} from "./message_artifacts.js";
 import type { PublicUpdate } from "./conversation_model.js";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { AfAudioPlayer, AfChip, Icon, fileViewerKind, fileViewerNeedsText, formatFileSize, type IconName } from "@abstractframework/ui-kit";
 
@@ -19,6 +19,7 @@ import type { ChatNotice } from "./chat_notices.js";
 import { ChatNoticeBadges } from "./chat_notice_badges.js";
 import { WorkingDots } from "./working_dots.js";
 import type { ChatMessageMention } from "./mentions.js";
+import { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentWords } from "./chat_unsent.js";
 
 export type ChatMessageLevel = "info" | "warn" | "error";
 
@@ -92,6 +93,19 @@ export type ChatMessage = {
    * placed by its `start` (the text is never read for "@"); copy and read-aloud keep "@Name".
    */
   mentions?: ChatMessageMention[];
+  /**
+   * The turn this message belongs to (an automation run's task and its answer share one). The
+   * thread hides an earlier error with its whole turn (`chatHiddenErrors`). Absent: the message is
+   * a turn of its own.
+   */
+  turnKey?: string;
+  /**
+   * On a user message: it could not be sent (data: `{reason, sending?}`). The card says "Not sent"
+   * and why; its Retry / Edit / Delete are the thread's (`ChatMessageCardProps.onRetryUnsent`, …).
+   * `WorkflowChat` makes such messages itself when `onSend` rejects (their ids start with
+   * "unsent:"); a host with its own send sets it on its own message. Never hidden by the thread.
+   */
+  unsent?: ChatUnsent;
 };
 
 /**
@@ -357,6 +371,18 @@ export type ChatMessageCardProps = {
    * mention ({id, name, kind, index, start, avatar?}); null shows nothing. Absent: no card.
    */
   renderMentionCard?: (mention: ChatMessageMention) => React.ReactNode | null;
+  /** A message that could not be sent (`message.unsent`): Retry. Absent = no Retry button. */
+  onRetryUnsent?: (message: ChatMessage) => void;
+  /** … Edit: the words back in the message box. Absent = no Edit button. */
+  onEditUnsent?: (message: ChatMessage) => void;
+  /** … Delete. Absent = no Delete button. */
+  onDiscardUnsent?: (message: ChatMessage) => void;
+  /**
+   * Retry is unavailable now: `true`, or the reason in words (given to assistive tech and as the
+   * tooltip), or a function of the message giving it (e.g. a new message while a run is busy).
+   */
+  unsentDisabled?: boolean | string | ((message: ChatMessage) => string | false | null | undefined);
+  unsentWords?: Partial<ChatUnsentWords>;
 };
 
 /** The read-aloud state a host reports for a message (`useGatewayVoice().tts_playback.status`). */
@@ -431,6 +457,7 @@ export function ChatMessageCard(props: ChatMessageCardProps): React.ReactElement
   const variant = props.variant?.(m);
   const caption = variant === "caption";
   const footer = props.renderFooter && !caption ? props.renderFooter(m) : null;
+  const unsent = m.unsent || null;
   // A session-policy decision (contract §5) is an activity line, never a card.
   if (variant === "hint" || m.kind === "tool_policy_decision") {
     const level = String(m.level || "").trim().toLowerCase();
@@ -448,8 +475,9 @@ export function ChatMessageCard(props: ChatMessageCardProps): React.ReactElement
 
   return (
     <div
-      className={["pc-chat-item", `pc-chat-item--${role_ui.variant}`, caption ? "pc-chat-item--caption" : "", live ? "pc-chat-item--live" : "", props.className].filter(Boolean).join(" ")}
+      className={["pc-chat-item", `pc-chat-item--${role_ui.variant}`, caption ? "pc-chat-item--caption" : "", live ? "pc-chat-item--live" : "", unsent ? "pc-chat-item--unsent" : "", props.className].filter(Boolean).join(" ")}
       {...(live ? { "aria-busy": true } : {})}
+      {...(unsent ? { "data-unsent": unsent.sending ? "sending" : "failed" } : {})}
       {...(caption ? { "data-variant": "caption" } : {})}
       {...(author ? { "data-author": author.mark } : {})}
     >
@@ -587,6 +615,52 @@ export function ChatMessageCard(props: ChatMessageCardProps): React.ReactElement
       {stats.length && !caption ? <ChatStatsRow stats={stats} /> : null}
 
       {footer != null && footer !== false ? <div className="pc-chat-footer">{footer}</div> : null}
+      {unsent && !caption ? <UnsentLine message={m} unsent={unsent} props={props} /> : null}
+    </div>
+  );
+}
+
+/** "Not sent · the reason" (or "Sending…") and the thread's actions, under the person's bubble.
+ * While sending, Retry stays focusable (`aria-disabled`): focus never falls to the page. */
+function UnsentLine({ message, unsent, props }: { message: ChatMessage; unsent: ChatUnsent; props: ChatMessageCardProps }): React.ReactElement {
+  const w = { ...CHAT_UNSENT_WORDS, ...(props.unsentWords || {}) };
+  const sending = Boolean(unsent.sending);
+  const reason = String(unsent.reason || "").trim();
+  const blocked = typeof props.unsentDisabled === "function" ? props.unsentDisabled(message) : props.unsentDisabled;
+  const why = typeof blocked === "string" && blocked.trim() ? blocked.trim() : "";
+  const off = Boolean(blocked) || sending;
+  const why_id = useId();
+  const retry = props.onRetryUnsent;
+  const edit = props.onEditUnsent;
+  const discard = props.onDiscardUnsent;
+  return (
+    <div className="pc-chat-unsent" data-unsent={sending ? "sending" : "failed"}>
+      <span className="pc-chat-unsent__state" role="status">
+        <Icon name={sending ? "loader" : "error"} size={14} className={sending ? "pc-chat-speak-spinner" : undefined} />
+        <strong>{sending ? w.sending : w.notSent}</strong>
+        {!sending && reason ? <span className="pc-chat-unsent__reason">{reason}</span> : null}
+      </span>
+      {retry || edit || discard ? (
+        <span className="pc-chat-unsent__actions">
+          {retry ? (
+            <button type="button" className="pc-chat-unsent__button pc-chat-unsent__button--retry" data-action="retry-send" title={why || w.retryHint} aria-disabled={off || undefined} aria-busy={sending || undefined} {...(why && !sending ? { "aria-describedby": why_id } : {})} onClick={off ? undefined : () => retry(message)}>
+              <Icon name="refresh" size={13} />
+              <span>{w.retry}</span>
+            </button>
+          ) : null}
+          {why && !sending ? <span id={why_id} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>{why}</span> : null}
+          {edit ? (
+            <button type="button" className="pc-chat-unsent__button" data-action="edit-unsent" title={w.editHint} disabled={sending} onClick={() => edit(message)}>
+              {w.edit}
+            </button>
+          ) : null}
+          {discard ? (
+            <button type="button" className="pc-chat-unsent__button" data-action="discard-unsent" title={w.discardHint} disabled={sending} onClick={() => discard(message)}>
+              {w.discard}
+            </button>
+          ) : null}
+        </span>
+      ) : null}
     </div>
   );
 }

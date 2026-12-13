@@ -7,6 +7,95 @@ independently: a package is bumped only when it changes. A release heading names
 repository tag (the private root `package.json` version) and lists the package versions it
 ships.
 
+## Unreleased
+
+## 0.10.27 - 2026-12-13
+
+Packages: `@abstractframework/panel-chat` 0.9.17 (from 0.9.16) and `@abstractframework/ui-kit` 0.9.32 (from 0.9.31).
+Other packages retain their versions.
+
+What hosts get and must do:
+- Hosts on `WorkflowChat`, `AutomationChat`, `AssistantPanel`, the Docs assistant (AbstractAssistant web,
+  AbstractObserver's automation and discussion chats, the gateway console's Sandbox chat): the three behaviours
+  below by taking the new kit. The conversation identity is `conversationKey`, else `mentionSessionKey`, else
+  `attachmentScope` (AbstractCode web and Assistant web pass the latter two today); with none, the kit recognises
+  a new conversation when `messages` is replaced by a non-empty list with nothing in common.
+- Hosts with a bare `ChatThread` and their own send (Observer's "ask about this run", Continuum): the jump
+  buttons and hidden errors; for Retry, set `unsent: {reason}` on the person's message and pass
+  `messageProps.onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent`) instead of adding an error message.
+- Hosts with their own list get nothing: AbstractCode web's automation page (ui-kit `AutomationPanel`, now
+  deprecated: move to `AutomationHeaderCard` + `AutomationChat`, with `renderRunActions` for the page's per-run
+  buttons) and AbstractEntity's list.
+- Apps that vendor panel-chat (`src/vendor/abstractchat`) re-export after the build
+  (`node panel-chat/scripts/export_conversation.mjs --out <dir>`); the gateway console rebuilds its islands
+  (`cd ui-kit && node scripts/build_islands.mjs`, then `python -m abstractgateway.console_islands_sync` in
+  AbstractGateway; its pinned chat class set gains `pc-chat-errors*`, `pc-chat-unsent*`, `pc-chat-item--unsent`).
+- Host tests that will need updating: AbstractCode web `e2e/readiness_gate.spec.ts` (~241, 380, 503, 512, 690) and
+  `readiness_app.test.tsx` (~228) look for the send banner `.pc-workflow-chat__error` (a failed send is now a
+  "Not sent" message in the thread; an upload not finished keeps the banner); AbstractObserver
+  `automations.test.tsx` (~436) expects an earlier failed run's card (hidden by default now).
+- Host `messageProps` callbacks (`renderFooter`, `variant`, `onSpeakToggle`) also receive the kit-made unsent
+  messages: they have `message.unsent` set and ids starting with "unsent:".
+
+### Added
+
+- **Earlier errors are hidden, with one toggle** (operator 2026-12-13: "by default, we should hide the errors
+  with a toggle to show/hide them"). In every thread an error-level message (`level: "error"`: a failed run, a
+  failed turn, an error card) is hidden with its turn (`ChatMessage.turnKey`; an automation run's task goes with
+  its failure). Never hidden: the newest entry (the last message that is not an unsent one), an error newer than
+  the person's last sent message (the current turn), a message in `keepVisible` or the `openAt` target (a link
+  reveals it), a message that could not be sent, a reply still being written. The rule is one pure function,
+  `chatHiddenErrors()`. One slim line at the top of the thread, sticky, says "28 failed runs hidden · Show" /
+  "28 failed runs shown · Hide", and with `unreadIds` how many of the hidden are new ("28 failed runs hidden,
+  12 new"): a real button (`aria-expanded`), the count in a polite live region. A hidden message is not drawn:
+  the line is its "New" marker (`renderUnreadMarker(ids)`); in `AutomationChat`, once the line has been on screen
+  the hidden unseen runs it counts are acknowledged in order (one `onSeen` call for the highest cursor), so newer
+  results can be acknowledged without pressing Show; runs loaded later are new again. For the person: hidden
+  failed runs they had not seen count as seen once the line that counts them has been on their screen; the line
+  keeps saying "N new" until they leave the automation. Retry is disabled, with the reason in words
+  (`unsentDisabled` may be a reason or a function of the message), when its handler would refuse. A hidden run's input files
+  are read when it is shown. Showing or hiding
+  keeps what the person reads in place (at the end, the end stays); a page of earlier messages that are all
+  hidden errors makes the thread ask for the next page itself, at most 3 times in a row (`CHAT_EARLIER_AUTO_ASKS`). `ChatThread` / `WorkflowChat` take `showErrors`
+  / `onShowErrorsChange` (default hidden; the kit stores nothing), `errorWords` (`CHAT_ERROR_WORDS`;
+  `AutomationChat` says "failed runs", `AUTOMATION_CHAT_ERROR_WORDS`), `keepVisible` and `unreadIds`.
+- **A message that could not be sent keeps its place, with Retry** (operator 2026-12-13: "a button retry (like
+  in existing commercial chats) that would resend the query"). `ChatMessage.unsent = {reason, sending?}` (data)
+  makes the person's bubble "Not sent · the reason"; Retry, Edit and Delete come from the thread
+  (`messageProps.onRetryUnsent(message)`, `onEditUnsent`, `onDiscardUnsent`, `unsentDisabled`, `unsentWords`,
+  `CHAT_UNSENT_WORDS`). `WorkflowChat` does it itself when `onSend` or `steer.onSteer` rejects: the bubble shows
+  where the message was written, the message box is emptied (not when the person typed meanwhile), Retry sends
+  the same words and mentions once by the route the message was written for (guidance to a run that has ended
+  is not turned into a new message: the bubble says so), Edit puts them back in the box and focuses it, Delete
+  drops it and focuses the box, Retry keeps the focus while it sends. A copy is dropped when a user message with
+  its words arrives after its place (never an older one; never when its place is not loaded or the thread was
+  empty). Retry obeys the composer's gating. A send still
+  pending, a send the person cancelled (`AbortError`) and a rejection carrying `unsentMentions` (the message
+  went: "Your message was sent, but: …") are not "Not sent"; a thrown object's sentence is used, never
+  "[object Object]". This replaces the banner "Could not send this message … Try again" (still used by the
+  Avatar view, which has no thread).
+- **One conversation identity**: `WorkflowChat` `conversationKey`, else `mentionSessionKey`, else
+  `attachmentScope`; `mentionSessionKey`, `attachmentScope` and `avatarConversation.sessionKey` default to
+  `conversationKey`. A change hides the errors again and remounts nothing. `AutomationChat` passes the automation id.
+- `AutomationChat` `renderRunActions(row)`: the host's own buttons on a run (Discuss this run, its files, its
+  ledger), in the run's task footer after Context.
+
+### Changed
+
+- **Jump buttons at a fixed spot**: a thread 480 px and wider keeps a gutter on the buttons' side (40 px, 48 px
+  on touch screens; both sides in an empty thread; full-width cards now stretch instead of `width: 100%` so they
+  respect it) and the two buttons sit in it at the bottom right, one above the other, covering neither text nor a message's actions at any
+  scroll position; a narrower thread (a phone, a 320 px drawer) shows them side by side in a band at its bottom
+  edge. They follow the person's scroll of every thread, `autoScroll={false}` included (and the scroll to the
+  top now asks for `earlier` messages there too). A scroll event does constant work (no measuring; state
+  changes only when the buttons show, hide or reach an end).
+- `AutomationPanel` (ui-kit) is deprecated: it has its own list, without the thread's behaviours. Mount
+  `AutomationHeaderCard` + `AutomationChat`. It keeps working in this release.
+
+### Removed
+
+- `chatJumpLift` and the `--pc-jump-lift` variable (the buttons no longer move to avoid a message's actions).
+
 ## 0.10.26 - 2026-11-27
 
 Packages: `@abstractframework/ui-kit` 0.9.31 (from 0.9.30) and `@abstractframework/panel-chat` 0.9.16 (from 0.9.15;

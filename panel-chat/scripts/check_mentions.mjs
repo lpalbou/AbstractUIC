@@ -545,8 +545,16 @@ const composerOf = (tree) => find(tree, (n) => n.type === ChatComposer);
   composerOf(w.tree).props.onSubmit();
   await w.settle();
   eq(sent[0].mentions.map((m) => [m.id, m.index, m.start]), [["castor", 0, 0], ["pollux", 1, 8]], "D2 onSend gets the chips in the draft, in text order, numbered and placed");
-  eq(composerOf(w.tree).props.mentions.length, 2, "D3 a failed send keeps the chips (like the draft)");
+  // A failed send is a "Not sent" message in the thread: its chips go with it (and Retry sends them).
+  const notSent = (find(w.tree, (n) => n.type === index.ChatThread)?.props.messages || []).find((m) => m.unsent);
+  eq([composerOf(w.tree).props.mentions.length, (notSent?.mentions || []).map((m) => m.id)], [0, ["castor", "pollux"]], "D3 a failed send's chips go with its Not-sent message");
   fail = false;
+  find(w.tree, (n) => n.type === index.ChatThread).props.messageProps.onRetryUnsent(notSent);
+  await w.settle();
+  eq(sent[1].mentions.map((m) => [m.id, m.index, m.start]), [["castor", 0, 0], ["pollux", 1, 8]], "D3b Retry sends the same chips");
+  comp = composerOf(w.tree);
+  comp.props.onMentionsChange([{ ...pollux, start: 8 }, { ...castor, start: 0 }]);
+  w.render();
   composerOf(w.tree).props.onSubmit();
   await w.settle();
   eq(composerOf(w.tree).props.mentions.length, 0, "D4 a successful send clears them");
@@ -601,12 +609,12 @@ const composerOf = (tree) => find(tree, (n) => n.type === ChatComposer);
   settle.resolve();
   await w.settle();
   eq(composerOf(w.tree).props.mentions.map((m) => m.id), ["hypnos"], "D12 a chip picked during the send stays for the next one");
-  // A plain failure still keeps every chip (like the draft).
+  // A plain failure: the chips in its words go with its Not-sent message; a chip not in them stays.
   composerOf(w.tree).props.onSubmit();
   await w.settle();
   settle.reject(new Error("offline"));
   await w.settle();
-  eq(composerOf(w.tree).props.mentions.map((m) => m.id), ["hypnos"], "D13 a failure naming no chips keeps them all");
+  eq(composerOf(w.tree).props.mentions.map((m) => m.id), ["hypnos"], "D13 a failure keeps the chips that were not in its words");
   // N3: unavailable, the chips are not sent.
   w.rerender({ mentionsUnavailable: "This gateway does not offer mentions yet." });
   composerOf(w.tree).props.onSubmit();

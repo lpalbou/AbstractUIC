@@ -1684,6 +1684,11 @@ export const COMMAND_NOTICES: Readonly<Record<string, string>> = {
   [CONTROL_COMMANDS.unarchive]: "Unarchived: it is paused until you make it active.",
 };
 
+/**
+ * @deprecated since ui-kit 0.9.32: its own list, without the chat thread's general behaviours (jump
+ * buttons, hidden errors). Mount `AutomationHeaderCard` + panel-chat's `AutomationChat` instead
+ * (docs/automations.md "AutomationPanel"). Kept working; removed in a later release.
+ */
 export function AutomationPanel(props: AutomationPanelProps): React.ReactElement {
   const { summary, busy } = props;
   const render = props.renderText ?? plainTextRenderer;

@@ -65,8 +65,9 @@ See `panel-chat/src/index.ts` for the authoritative export list. Common entry po
   `chatMediaFromArtifact`, `chatMediaForArtifacts`, `WorkflowTransport.resolveArtifact`
   (see [Attachments and generated media](#attachments-and-generated-media))
 - Jump buttons: every `ChatThread` shows "Go to the beginning" / "Go to the latest" round buttons
-  while the person scrolls (`CHAT_JUMP_WORDS`, `CHAT_JUMP_HIDE_MS`, `chatJumpLift`); on a phone
-  (under 480 px) they sit side by side in a band at the thread's bottom edge, never over message text
+  while the person scrolls (`CHAT_JUMP_WORDS`, `CHAT_JUMP_HIDE_MS`), at a fixed spot in a right
+  gutter; in a thread under 480 px they sit side by side in a band at its bottom edge
+- Hidden errors and Not sent: see [Errors and messages that could not be sent](#errors-and-messages-that-could-not-be-sent)
 - Automations: `AutomationChat` (an automation's runs as THIS chat's thread: each run's task a user
   message, its answer an assistant message, small footers, "load earlier", a composer with
   `onTalk`; mount it under ui-kit's `AutomationHeaderCard`), `ScheduleThisAction` (a "Schedule
@@ -415,6 +416,105 @@ performs authenticated attachment reads only; execution remains host-owned.
 when the host owns a sanitizer or a richer Markdown renderer; the chat surface
 does not make a separate unsafe rendering path.
 
+### Errors and messages that could not be sent
+
+Every chat of the kit draws its messages through `ChatThread` (`WorkflowChat`,
+`AutomationChat`, `AssistantPanel`, the Docs assistant, the console's Sandbox
+chat), so these come with the new kit (0.9.17). A host with its OWN message list
+(ui-kit's deprecated `AutomationPanel`, AbstractEntity's list) gets none of them.
+
+- **Jump buttons**: two round buttons, one above the other, at a fixed spot at
+  the bottom right, while the person scrolls and a moment after. A thread 480 px
+  and wider keeps a gutter for them on their side (inline end, so right-to-left
+  too: 40 px, 48 px on touch screens for the 44 px buttons; an empty thread gets
+  it on both sides so a welcome screen stays centred). Every child respects it
+  (full-width cards stretch, never `width: 100%`). A narrower thread (a phone, a
+  320 px drawer) shows them side by side in a band at its bottom edge. The
+  gutter and the band are container queries: browsers without them (before
+  Chrome 105 / Safari 16 / Firefox 110, below the kit's floor) get the buttons
+  over the edge of the messages. They follow the person's scroll of
+  the thread itself, `autoScroll={false}` included; a host that scrolls an outer
+  wrapper instead of the thread gets none. The scroll to the top also asks for
+  `earlier` messages in an `autoScroll={false}` thread now.
+- **Earlier errors are hidden.** An error-level message (`level: "error"`) is
+  hidden with its turn (`ChatMessage.turnKey`: an automation run's task goes
+  with its failure). Never hidden: the newest entry (the turn of the last message
+  that is not an unsent one), an error newer than the person's last sent message
+  (the current turn), a message whose id is in `keepVisible` or is
+  `openAt.messageId` (a link reveals it), a message that could not be sent, a
+  live one. The rule is one pure function, `chatHiddenErrors(messages, keep,
+  unreadIds)`. ONE slim line at the top of the thread, sticky, says "2 errors
+  hidden · Show" (a real button, `aria-expanded`, the count in a polite live
+  region); with `unreadIds` (messages not seen yet) it also says how many of the
+  hidden are new: "28 failed runs hidden, 12 new". A hidden message is not drawn,
+  so nothing in it (an automation's "New" marker) is drawn: the line is their
+  marker. `renderUnreadMarker(ids)` draws one in the line with exactly the ids it
+  counts; `AutomationChat` puts a `VisibleContentMarker` there, so once the line
+  has been on screen (the same dwell as any marker) the hidden unseen runs it
+  counts are acknowledged, in order, and newer visible results can be too. The
+  line keeps saying "N new" for the rest of the visit, so it can be read; a
+  later visit counts only what the host still serves as unseen. Runs loaded
+  later are new again. In a person's words: hidden failed runs you had not
+  seen count as seen once the line that counts them has been on your screen. Showing or hiding keeps what the person reads in place (at the
+  end, the end stays). A page of `earlier` messages that are all hidden errors
+  makes the thread ask for the next page itself, at most
+  `CHAT_EARLIER_AUTO_ASKS` (3) times in a row; then the control stays. Words: `CHAT_ERROR_WORDS`; a
+  host passes its noun with `errorWords` (`AutomationChat` says "failed runs").
+  `showErrors` / `onShowErrorsChange` make it controlled (default hidden; the kit
+  stores nothing). The browser's find cannot find a hidden message: the line says
+  how many there are.
+- **A message that could not be sent keeps its place.** `ChatMessage.unsent =
+  { reason, sending? }` (plain data) makes a user message "Not sent · reason"
+  ("Sending…" while it retries). Its buttons come from the thread, like the
+  speaker: `messageProps.onRetryUnsent(message)`, `onEditUnsent(message)`,
+  `onDiscardUnsent(message)` (each button only when given), `unsentDisabled`,
+  `unsentWords` (`CHAT_UNSENT_WORDS`). Retry stays focusable while sending. Two
+  levels of use:
+  - `WorkflowChat` does it itself from `onSend` (or `steer.onSteer`)
+    rejecting: the bubble shows right after the message that was last, the
+    message box is emptied (only if it still holds those words), Retry calls
+    the same callback once with the same words and mentions (a message written
+    as guidance to a run is retried as guidance; if the run has ended, the
+    bubble says so and Edit sends it as a new message), Edit puts the words and
+    chips back in the box and focuses it, Delete drops it and focuses the box.
+    On success the host's own message is the one shown: a copy is dropped when
+    a user message with its words arrives AFTER its place in `messages` (an
+    older message with the same words never counts; when its place is not
+    loaded, or the thread was empty when it was sent, the copy stays until a
+    Retry goes or the person deletes it). Retry obeys the composer's gating (no
+    new message during a busy run without `sendWhileBusy`). Not failures: a send still pending (a host waiting
+    for its workspace keeps the promise pending), an `AbortError` (Stop, or the
+    host's own Cancel: the draft stays), a rejection carrying `unsentMentions`
+    (`mentionsStoppedError`: the message went, "Your message was sent, but:
+    …"). A send refused before it is attempted (an attachment not attached
+    yet) is the composer's notice; the box is untouched. Whatever is thrown,
+    the reason is a sentence (an `Error`'s message, a string, an object's
+    `message` / `detail` / `error`). Attachments are the host's: they stay in
+    the composer until a send goes, so Retry carries the ones there then. The
+    Avatar view has no thread: there the banner and the kept draft stay.
+  - The kit-made messages reach the host's `messageProps` callbacks
+    (`renderFooter`, `variant`, `onSpeakToggle`) like any other: tell them
+    apart by `message.unsent` (and their ids start with `"unsent:"`).
+  - A bare `ChatThread` host with its own send sets `unsent` on its own user
+    message, passes `onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent` if
+    it offers them) in `messageProps`, and clears `unsent` when the send goes.
+- **One conversation identity.** `WorkflowChat` `conversationKey` (e.g. the
+  session id; `AutomationChat` passes the automation id), else
+  `mentionSessionKey`, else `attachmentScope`: an unsent message is shown and
+  retried only in the conversation it was written in. When the identity
+  changes, errors are hidden again (unless the host controls `showErrors`);
+  nothing is remounted, so a half-typed answer in the question panel stays.
+  `mentionSessionKey`, `attachmentScope` and `avatarConversation.sessionKey`
+  default to `conversationKey`. With none of the three, a new conversation is a
+  non-empty `messages` with nothing in common with the previous non-empty one
+  (by ids; without ids, by the first message); an empty thread getting its
+  first message, or a reload through an empty list, is the same conversation;
+  the unsent copies of a conversation left that way are dropped.
+
+`AvatarConversation` (the Avatar view: one live line and the latest answer, not a scrolling
+conversation) has neither the jump buttons nor the errors line; `RunContextDialog` lists a run's
+carried messages inside its dialog's own scroll, as a record, not as a thread.
+
 `openAt={{ key, messageId }}` (0.9.16; also on `ChatThread`) opens the thread
 with that message at the TOP instead of at the bottom, for example an
 automation's runs opened on the newest run's first message. It is decided once
@@ -425,7 +525,8 @@ themselves. Absent, the thread sticks to the bottom as before; the markup is
 the same either way.
 
 The composer is controlled. Clear `draft` in the host only after `onSend`
-resolves; a rejected callback retains it and the component offers a retry.
+resolves. A rejected callback is a message that could not be sent: it stays in
+the thread as the person's bubble marked "Not sent" with Retry (see below).
 Set `sendWhileBusy` to permit an explicit queue/steer mode during a running
 workflow while retaining the Stop control. Otherwise `busy` disables sending.
 

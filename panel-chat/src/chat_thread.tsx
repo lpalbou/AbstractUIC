@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@abstractframework/ui-kit";
 
 import {
@@ -38,36 +38,125 @@ export type ChatThreadProps = {
    * control (the markup is the same as before).
    */
   earlier?: { label: string; loading?: boolean; loadingLabel?: string; onLoad: () => void } | null;
+  /**
+   * Earlier errors are shown (`true`) or hidden (`false`, the default): see `chatHiddenErrors` for
+   * what is hidden and what never is. Controlled when given; the thread's own state otherwise.
+   * The thread stores nothing: a host that remembers the choice keeps it and passes it back.
+   */
+  showErrors?: boolean;
+  /** Asked with the new choice when the person presses the toggle (controlled or not). */
+  onShowErrorsChange?: (show: boolean) => void;
+  /** The toggle's words (`CHAT_ERROR_WORDS`), e.g. the host's noun `{ one: "failed run", many: "failed runs" }`. */
+  errorWords?: Partial<ChatErrorWords>;
+  /**
+   * Message ids never hidden, with their turn: what needs the person (an unread result) or what a
+   * link points at. `openAt.messageId` is always kept.
+   */
+  keepVisible?: readonly string[];
+  /**
+   * Message ids the person has not seen yet (an automation's unseen results). Hidden like the
+   * others when they are errors; the toggle then says how many of the hidden are new ("28 failed
+   * runs hidden, 12 new"). A hidden message is not drawn, so nothing in it can count as seen.
+   */
+  unreadIds?: readonly string[];
+  /**
+   * The "New" marker of the hidden unread messages: drawn inside the errors line while it counts
+   * some, with exactly the ids it counts (e.g. a `VisibleContentMarker` that acknowledges them once
+   * the line has been on screen). The line IS their marker: they are not drawn.
+   */
+  renderUnreadMarker?: (ids: readonly string[]) => React.ReactNode;
 };
 
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** The errors toggle's words (panel-chat's own chat strings; a host passes its own noun). */
+export const CHAT_ERROR_WORDS = {
+  one: "error",
+  many: "errors",
+  hidden: "{count} {noun} hidden",
+  hiddenNew: "{count} {noun} hidden, {new} new",
+  shown: "{count} {noun} shown",
+  show: "Show",
+  hide: "Hide",
+} as const;
+export type ChatErrorWords = { [K in keyof typeof CHAT_ERROR_WORDS]: string };
+
+/** The toggle's sentence: "28 failed runs hidden", "28 failed runs hidden, 12 new", "28 failed runs shown". */
+export function chatErrorsLabel(count: number, shown: boolean, words?: Partial<ChatErrorWords>, unread = 0): string {
+  const w = { ...CHAT_ERROR_WORDS, ...(words || {}) };
+  return (shown ? w.shown : unread > 0 ? w.hiddenNew : w.hidden).replace("{count}", String(count)).replace("{noun}", count === 1 ? w.one : w.many).replace("{new}", String(unread));
+}
+
+const is_error = (m: ChatMessage): boolean => String(m.level || "").trim().toLowerCase() === "error";
+
+/**
+ * THE rule of hidden errors (operator 2026-12-13: "by default, we should hide the errors with a
+ * toggle to show/hide them"). While errors are hidden, an error-level message (`level: "error"`:
+ * a failed run, a failed turn, an error card) is hidden together with its turn (`turnKey`: an
+ * automation run's task goes with its failure), EXCEPT what answers what the person did last:
+ *  - the newest entry: the turn of the thread's last message that is not an unsent one (the run
+ *    that just failed, the answer to what they just sent);
+ *  - an error newer than the person's last (sent) message: it belongs to the current turn;
+ *  - a turn holding a message in `keep` (a deep-link target);
+ *  - never a message that could not be sent (`unsent`) nor one still being written (`live`).
+ * `count`: the error messages hidden; `unread`: the hidden messages whose id is in `unreadIds`. Pure.
+ */
+export function chatHiddenErrors(messages: readonly ChatMessage[], keep: readonly string[] = [], unreadIds: readonly string[] = []): { hidden: ReadonlySet<ChatMessage>; count: number; unread: number; unreadHidden: string[] } {
+  const hidden = new Set<ChatMessage>();
+  const unreadHidden: string[] = [];
+  const turn = (m: ChatMessage, i: number) => (m.turnKey ? `t:${m.turnKey}` : `i:${i}`);
+  let last = -1;
+  let last_user = -1;
+  messages.forEach((m, i) => {
+    if (m.unsent) return;
+    last = i;
+    if (String(m.role || "").toLowerCase() === "user") last_user = i;
+  });
+  if (last < 0) return { hidden, count: 0, unread: 0, unreadHidden };
+  const kept = new Set<string>([turn(messages[last], last)]);
+  const wanted = new Set(keep.filter(Boolean));
+  messages.forEach((m, i) => {
+    if ((m.id && wanted.has(m.id)) || (i > last_user && is_error(m))) kept.add(turn(m, i));
+  });
+  const failed = new Set<string>();
+  messages.forEach((m, i) => {
+    if (is_error(m) && !m.unsent && !kept.has(turn(m, i))) failed.add(turn(m, i));
+  });
+  const unseen = new Set(unreadIds);
+  let count = 0;
+  let unread = 0;
+  messages.forEach((m, i) => {
+    if (!failed.has(turn(m, i)) || m.unsent || m.live) return;
+    hidden.add(m);
+    if (is_error(m)) count += 1;
+    if (m.id && unseen.has(m.id)) {
+      unread += 1;
+      unreadHidden.push(m.id);
+    }
+  });
+  return { hidden, count, unread, unreadHidden };
+}
+
+/** How many pages of earlier messages that are all hidden errors the thread asks for by itself, in a row. */
+export const CHAT_EARLIER_AUTO_ASKS = 3;
 
 /** The jump buttons' words (panel-chat's own chat strings; operator 2026-11-28). */
 export const CHAT_JUMP_WORDS = { start: "Go to the beginning", end: "Go to the latest" } as const;
 /** How long the jump buttons stay after the person stops scrolling. */
 export const CHAT_JUMP_HIDE_MS = 1400;
 
-type JumpRect = { top: number; bottom: number; left: number; right: number };
-
+/** The jump buttons' flags. */
+export type ChatJumpFlags = { mounted: boolean; visible: boolean; top: boolean; bottom: boolean };
 /**
- * How far to lift the jump buttons (px) so they never cover a message's own actions (copy,
- * speaker, the footer's buttons): above every action box they would overlap, lowest first, as long
- * as they stay below `limitTop` (the scroll surface's top); 0 when nothing is under them. Pure.
+ * The jump buttons after one scroll event of the person (pure, constant work): shown, and whether
+ * the thread is at its top / bottom. `changed` is false when nothing the buttons show changed: the
+ * thread then sets no state.
  */
-export function chatJumpLift(stack: JumpRect, actions: readonly JumpRect[], limitTop: number, gap = 6): number {
-  const height = stack.bottom - stack.top;
-  let lift = 0;
-  const sorted = [...actions].sort((a, b) => b.bottom - a.bottom);
-  for (let pass = 0; pass < sorted.length + 1; pass++) {
-    const top = stack.top - lift;
-    const bottom = stack.bottom - lift;
-    const hit = sorted.find((a) => a.right > stack.left - gap && a.left < stack.right + gap && a.bottom > top - gap && a.top < bottom + gap);
-    if (!hit) return lift;
-    const next = stack.bottom - hit.top + gap;
-    if (stack.bottom - next - height < limitTop) return lift;
-    lift = next;
-  }
-  return lift;
+export function chatJumpStep(prev: ChatJumpFlags, m: { scrollTop: number; scrollHeight: number; clientHeight: number }): { next: ChatJumpFlags; changed: boolean } {
+  const top = m.scrollTop <= 4;
+  const bottom = m.scrollHeight - m.scrollTop - m.clientHeight <= 4;
+  if (prev.mounted && prev.visible && prev.top === top && prev.bottom === bottom) return { next: prev, changed: false };
+  return { next: { mounted: true, visible: true, top, bottom }, changed: true };
 }
 
 function is_near_bottom(el: HTMLElement, thresholdPx: number): boolean {
@@ -99,29 +188,41 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
   const earlier = props.earlier ?? null;
   const earlier_ref = useRef(earlier);
   earlier_ref.current = earlier;
-  const keep_ref = useRef<{ first: string; from_bottom: number } | null>(null);
+  const keep_ref = useRef<{ first: string; visible_first: string; from_bottom: number } | null>(null);
+  // The first SHOWN message (a page of earlier messages that are all hidden errors shows nothing:
+  // the thread then asks for the next page itself, instead of leaving the person at a dead end).
+  const visible_first_ref = useRef("");
+  const reask_ref = useRef(false);
+  // Automatic asks in a row (pages that brought nothing to show): at most CHAT_EARLIER_AUTO_ASKS,
+  // then the "load earlier" control stays for the person.
+  const auto_asks_ref = useRef(0);
   // The last ask by the person's scroll: scroll events come faster than `loading` arrives, and a
   // failed load must not be asked again on every event at the top.
   const last_ask_ref = useRef(0);
-  const request_earlier = (by_scroll = false) => {
+  const request_earlier = (by_scroll = false, auto = false) => {
     const e = earlier_ref.current;
     const list = list_ref.current;
     if (!e || e.loading || !list) return;
+    // The person's own ask starts a new run of automatic asks.
+    if (!auto) auto_asks_ref.current = 0;
     const now = Date.now();
     if (by_scroll && now - last_ask_ref.current < 1500) return;
     last_ask_ref.current = now;
     const first = Array.isArray(props.messages) && props.messages.length ? String(props.messages[0].id ?? "") : "";
-    keep_ref.current = { first, from_bottom: list.scrollHeight - list.scrollTop };
+    keep_ref.current = { first, visible_first: visible_first_ref.current, from_bottom: list.scrollHeight - list.scrollTop };
     e.onLoad();
   };
   const request_earlier_ref = useRef(request_earlier);
   request_earlier_ref.current = request_earlier;
   // The jump buttons (beginning / latest): drawn once the person first scrolls, shown while they
   // scroll and a moment after, kept while pointed at or focused.
-  const [jump, set_jump] = useState({ mounted: false, visible: false, top: false, bottom: false, lift: 0, seq: 0 });
+  // Constant work per scroll event: two comparisons, a timer, and a state change only when the
+  // visibility or the at-top / at-bottom flags change.
+  const [jump, set_jump] = useState<ChatJumpFlags>({ mounted: false, visible: false, top: false, bottom: false });
+  const jump_ref = useRef(jump);
+  jump_ref.current = jump;
   const jump_timer_ref = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jump_held_ref = useRef(false);
-  const stack_ref = useRef<HTMLDivElement | null>(null);
   const hide_jump_later = () => {
     if (jump_timer_ref.current) clearTimeout(jump_timer_ref.current);
     jump_timer_ref.current = setTimeout(() => {
@@ -129,9 +230,11 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     }, CHAT_JUMP_HIDE_MS);
   };
   const show_jump = (el: HTMLElement) => {
-    const top = el.scrollTop <= 4;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
-    set_jump((j) => ({ ...j, mounted: true, visible: true, top, bottom, seq: j.seq + 1 }));
+    const step = chatJumpStep(jump_ref.current, el);
+    if (step.changed) {
+      jump_ref.current = step.next;
+      set_jump(step.next);
+    }
     hide_jump_later();
   };
   const show_jump_ref = useRef(show_jump);
@@ -140,10 +243,23 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     if (jump_timer_ref.current) clearTimeout(jump_timer_ref.current);
   }, []);
 
-  const msgs = useMemo(
+  const all = useMemo(
     () => (Array.isArray(props.messages) ? props.messages : []),
     [props.messages],
   );
+  // Hidden errors (`chatHiddenErrors`): controlled by `showErrors` when given.
+  const [own_show, set_own_show] = useState(false);
+  const show_errors = typeof props.showErrors === "boolean" ? props.showErrors : own_show;
+  const keep_key = [open_at?.messageId ?? "", ...(props.keepVisible ?? [])].join("\u0000");
+  const unread_key = (props.unreadIds ?? []).join("\u0000");
+  const errors = useMemo(() => chatHiddenErrors(all, keep_key.split("\u0000"), unread_key ? unread_key.split("\u0000") : []), [all, keep_key, unread_key]);
+  const msgs = useMemo(() => (show_errors || !errors.count ? all : all.filter((m) => !errors.hidden.has(m))), [all, errors, show_errors]);
+  visible_first_ref.current = msgs.length ? String(msgs[0].id ?? "") : "";
+  const bar_ref = useRef<HTMLDivElement | null>(null);
+  const has_bar = errors.count > 0;
+  // The elements before the first group: the errors toggle, then the "load earlier" control.
+  const lead = (has_bar ? 1 : 0) + (earlier ? 1 : 0);
+  const bar_height = () => bar_ref.current?.getBoundingClientRect?.().height ?? 0;
   const groups = useMemo(() => {
     // A session-policy decision is a note on the tool group it covers, not an
     // item of its own: it joins the FIRST group of its run (wherever it
@@ -177,8 +293,9 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     return out.map((group) => ({ group, notes: notes.get(group) || [] }));
   }, [msgs]);
 
+  // The person's scroll: the jump buttons and "load earlier" in every thread; following the bottom
+  // only with `autoScroll`.
   useEffect(() => {
-    if (!auto) return;
     const el = list_ref.current;
     if (!el) return;
     // `event`: a real scroll (the listener); the first call below only reads where the thread is.
@@ -191,13 +308,14 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       if (event) show_jump_ref.current(el);
       // The person scrolled to the top: the earlier messages, as the control would.
       if (el.scrollTop <= 24 && earlier_ref.current) request_earlier_ref.current(true);
+      if (!auto) return;
       const near = is_near_bottom(el, threshold);
       if (near) hold_ref.current = false;
       set_stick(near);
     };
     el.addEventListener("scroll", on_scroll, { passive: true });
     // An opening at a message waits for the person's own scroll before following the bottom.
-    if (!open_at) on_scroll();
+    if (!open_at && auto) on_scroll();
     return () => el.removeEventListener("scroll", on_scroll);
   }, [auto, threshold]);
 
@@ -210,13 +328,14 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     const list = list_ref.current;
     if (!list) return;
     const idx = groups.findIndex(({ group }) => group.some((m) => m.id === open_id));
-    // The "load earlier" control, when shown, is the surface's first child.
-    const target = idx >= 0 ? (list.children[idx + (earlier ? 1 : 0)] as HTMLElement | undefined) : undefined;
+    // The errors toggle and the "load earlier" control, when shown, come first (`lead`).
+    const target = idx >= 0 ? (list.children[idx + lead] as HTMLElement | undefined) : undefined;
     if (!target) return;
     placed_ref.current = open_key;
     hold_ref.current = true;
     set_stick(false);
-    list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    // Below the errors toggle, which stays at the top of the surface.
+    list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - bar_height();
     own_scroll_ref.current = list.scrollTop;
     // A thread too short to scroll can never be scrolled to its bottom by the person: it follows
     // what arrives below, as before.
@@ -228,7 +347,7 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
 
   // The earlier messages are in (the first message changed): the place the person was reading is
   // kept, by its distance to the bottom (what was below did not move).
-  const first_id = msgs.length ? String(msgs[0].id ?? "") : "";
+  const first_id = all.length ? String(all[0].id ?? "") : "";
   useBeforePaint(() => {
     const keep = keep_ref.current;
     const list = list_ref.current;
@@ -240,7 +359,17 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     keep_ref.current = null;
     list.scrollTop = Math.max(0, list.scrollHeight - keep.from_bottom);
     own_scroll_ref.current = list.scrollTop;
+    // The page asked for brought nothing to show (all hidden errors): the next page, as soon as it can.
+    if (visible_first_ref.current !== keep.visible_first) auto_asks_ref.current = 0;
+    else if (auto_asks_ref.current < CHAT_EARLIER_AUTO_ASKS) reask_ref.current = true;
   }, [first_id, earlier]);
+  const earlier_loading = Boolean(earlier?.loading);
+  useEffect(() => {
+    if (!reask_ref.current || !earlier || earlier_loading) return;
+    reask_ref.current = false;
+    auto_asks_ref.current += 1;
+    request_earlier(false, true);
+  }, [first_id, earlier_loading, Boolean(earlier)]);
 
   // Re-stick on CONTENT growth, not just message count: a streaming answer
   // mutates a message's content and grows below the fold. ANY message's
@@ -257,8 +386,8 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       if (Array.isArray(m.media))
         for (const item of m.media) total += String(item?.src ?? "").length + 1;
     }
-    return `${msgs.length}:${total}:${String(props.afterKey ?? "")}`;
-  }, [msgs, props.afterKey]);
+    return `${msgs.length}:${total}:${String(props.afterKey ?? "")}:${show_errors ? 1 : 0}`;
+  }, [msgs, props.afterKey, show_errors]);
 
   useEffect(() => {
     if (!auto) return;
@@ -294,17 +423,6 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     };
   }, [auto, stick]);
 
-  // The jump buttons never cover a message's own actions: measured after each show.
-  useBeforePaint(() => {
-    const list = list_ref.current;
-    const stack = stack_ref.current;
-    if (!jump.visible || !list || !stack || typeof stack.getBoundingClientRect !== "function") return;
-    const r = stack.getBoundingClientRect();
-    const base = { top: r.top + jump.lift, bottom: r.bottom + jump.lift, left: r.left, right: r.right };
-    const actions = Array.from(list.querySelectorAll(".pc-chat-header-actions, .pc-chat-footer button, .pc-chat-footer summary, .pc-chat-attachments button")).map((a) => a.getBoundingClientRect()).filter((a) => a.width > 0 && a.height > 0);
-    const lift = Math.round(chatJumpLift(base, actions, list.getBoundingClientRect().top + 8));
-    if (lift !== jump.lift) set_jump((j) => ({ ...j, lift }));
-  }, [jump.seq, jump.visible]);
   const jump_to = (where: "start" | "end") => {
     const list = list_ref.current;
     if (!list) return;
@@ -323,12 +441,72 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
     hide_jump_later();
   };
 
+  // Showing or hiding errors keeps the reading position: at the end of the thread, the end stays
+  // in place (what was last stays last on screen); elsewhere the first group showing under the
+  // toggle (or the next one still shown) stays where it was.
+  const group_key = (group: ChatMessage[], idx: number) => String(group[0].id || "") || String(group[0].ts || "") + ":" + String(group[0].role || "") + ":" + idx;
+  const anchor_ref = useRef<{ keys: string[]; offset: number } | { from_bottom: number } | null>(null);
+  const toggle_errors = () => {
+    const list = list_ref.current;
+    anchor_ref.current = null;
+    if (list && typeof list.getBoundingClientRect === "function") {
+      if (list.scrollHeight > list.clientHeight + 1 && is_near_bottom(list, 4)) anchor_ref.current = { from_bottom: list.scrollHeight - list.scrollTop };
+      else {
+        const top = list.getBoundingClientRect().top;
+        const under = top + bar_height();
+        for (let i = 0; i < groups.length; i++) {
+          const el = list.children[lead + i] as HTMLElement | undefined;
+          const r = el?.getBoundingClientRect?.();
+          if (!r || r.bottom <= under) continue;
+          anchor_ref.current = { keys: groups.slice(i).map(({ group }, j) => group_key(group, i + j)), offset: r.top - top };
+          break;
+        }
+      }
+    }
+    const next = !show_errors;
+    if (typeof props.showErrors !== "boolean") set_own_show(next);
+    props.onShowErrorsChange?.(next);
+  };
+  useBeforePaint(() => {
+    const anchor = anchor_ref.current;
+    anchor_ref.current = null;
+    const list = list_ref.current;
+    if (!anchor || !list) return;
+    if ("from_bottom" in anchor) {
+      list.scrollTop = Math.max(0, list.scrollHeight - anchor.from_bottom);
+    } else {
+      const at = new Map(groups.map(({ group }, idx) => [group_key(group, idx), idx] as const));
+      const key = anchor.keys.find((k) => at.has(k));
+      const el = key === undefined ? undefined : (list.children[lead + (at.get(key) as number)] as HTMLElement | undefined);
+      if (!el) return;
+      list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset;
+    }
+    own_scroll_ref.current = list.scrollTop;
+  }, [show_errors]);
+  const error_words = { ...CHAT_ERROR_WORDS, ...(props.errorWords || {}) };
+  const bar_label_id = useId();
+
   return (
     <div
       ref={list_ref}
       className={["pc-chat-thread", props.className].filter(Boolean).join(" ")}
+      {...(!all.length ? { "data-empty": "" } : {})}
     >
-      {!msgs.length ? props.empty || null : null}
+      {!all.length ? props.empty || null : null}
+      {has_bar ? (
+        // One slim line at the top of the thread, sticky: reachable without scrolling the history
+        // (the errors are spread over all of it), it also says why a thread looks emptier than it is.
+        <div ref={bar_ref} className="pc-chat-errors" data-errors={show_errors ? "shown" : "hidden"}>
+          <span id={bar_label_id} className="pc-chat-errors__label" aria-live="polite">
+            {chatErrorsLabel(errors.count, show_errors, error_words, errors.unread)}
+            {/* Under the label only: it covers no control (the Show button keeps every pixel). */}
+            {!show_errors && errors.unreadHidden.length && props.renderUnreadMarker ? <span className="pc-chat-errors__marker">{props.renderUnreadMarker(errors.unreadHidden)}</span> : null}
+          </span>
+          <button type="button" className="pc-chat-errors__button" data-action="toggle-errors" aria-expanded={show_errors} aria-describedby={bar_label_id} onClick={toggle_errors}>
+            {show_errors ? error_words.hide : error_words.show}
+          </button>
+        </div>
+      ) : null}
       {earlier ? (
         <div className="pc-chat-earlier">
           <button type="button" className="pc-chat-earlier__button" data-action="load-earlier" disabled={Boolean(earlier.loading)} aria-busy={earlier.loading ? true : undefined} onClick={() => request_earlier()}>
@@ -338,9 +516,7 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       ) : null}
       {groups.map(({ group, notes }, idx) => {
         const m = group[0];
-        const key =
-          String(m.id || "") ||
-          String(m.ts || "") + ":" + String(m.role || "") + ":" + idx;
+        const key = group_key(group, idx);
         return m.toolActivity ? (
           <ToolActivityGroup
             key={key}
@@ -360,8 +536,8 @@ export function ChatThread(props: ChatThreadProps): React.ReactElement {
       {props.after}
       <div ref={bottom_ref} />
       {jump.mounted ? (
-        <div className="pc-chat-jump" data-visible={jump.visible ? "true" : "false"} style={{ ["--pc-jump-lift" as string]: `${jump.lift}px` } as React.CSSProperties}>
-          <div ref={stack_ref} className="pc-chat-jump__stack" onPointerEnter={hold_jump} onPointerLeave={release_jump} onFocus={hold_jump} onBlur={release_jump}>
+        <div className="pc-chat-jump" data-visible={jump.visible ? "true" : "false"}>
+          <div className="pc-chat-jump__stack" onPointerEnter={hold_jump} onPointerLeave={release_jump} onFocus={hold_jump} onBlur={release_jump}>
             <button type="button" className="pc-chat-jump__button" data-action="jump-start" aria-label={CHAT_JUMP_WORDS.start} title={CHAT_JUMP_WORDS.start} hidden={jump.top} onClick={() => jump_to("start")}>
               <Icon name="chevronDown" size={16} className="pc-chat-jump__up" />
             </button>
