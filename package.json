@@ -1,6 +1,6 @@
 {
   "name": "@abstractframework/abstractuic-monorepo",
-  "version": "0.10.27",
+  "version": "0.10.28",
   "private": true,
   "description": "AbstractUIC - UI packages for AbstractFramework",
   "workspaces": [

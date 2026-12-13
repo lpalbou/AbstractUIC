@@ -9,9 +9,11 @@ ships.
 
 ## Unreleased
 
-Packages: `@abstractframework/panel-chat` (next 0.9.18) and `@abstractframework/ui-kit` (next 0.9.33: the header
-card's `chipRow` and the touch row gap). panel-chat 0.9.18 needs ui-kit `^0.9.33` (peer dependency):
-`AutomationView` relies on the one-row chips; upgrade them together (the lockfile follows the version bump).
+## 0.10.28 - 2026-12-13
+
+Packages: `@abstractframework/panel-chat` 0.9.18 (from 0.9.17) and `@abstractframework/ui-kit` 0.9.33 (from 0.9.32).
+Other packages retain their versions.
+panel-chat 0.9.18 needs ui-kit `^0.9.33` (peer dependency): `AutomationView` relies on the one-row chips; upgrade them together.
 
 Host notes:
 - AbstractCode web `automation_page.test.tsx` (~105) matches the task footer's tag by regex: it now carries
