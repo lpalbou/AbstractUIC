@@ -79,11 +79,12 @@ function View() {
   const rows = Array.from({ length: 12 }, (_, k) => row(200 + k));
   if (!PC.AutomationView) return <AutomationChat summary={{ ...summary, occurrence_count: rows.length }} occurrences={rows} onTalk={async () => {}} />;
   const long = new URLSearchParams(location.search).get("long");
+  const footerPx = Number(new URLSearchParams(location.search).get("footer") || 0);
   return <PC.AutomationView
     start={<button type="button">{long ? "Back to the conversation about the quarterly planning" : "Back"}</button>}
     {...(long ? { notes: <span>Saved. The next run is due in a few minutes; a spoken reply is playing.</span> } : {})}
     header={{ summary, definition, occurrences: rows, triggerSources: [], busy: false, previewSchedule: async () => ({}), onRevise: async () => ({}), onCommand: async () => ({}), workflowName: "Basic agent", onOpenWorkspace: () => {}, headerChip: { fact: "workspaces", icon: "folder", text: "3 workspaces", title: "Workspaces", onClick: () => {} } }}
-    chat={{ summary: { ...summary, occurrence_count: rows.length }, occurrences: rows, onTalk: async () => {} }} />;
+    chat={{ summary: { ...summary, occurrence_count: rows.length }, occurrences: rows, onTalk: async () => {}, ...(footerPx ? { footer: <div style={{ height: footerPx + "px", boxSizing: "border-box", padding: "8px 12px", border: "1px solid var(--ui-border-1)" }}>A run is waiting for you.</div> } : {}) }} />;
 }
 function Long() {
   const word = "x".repeat(600);
@@ -253,6 +254,10 @@ try {
         return { share: t.getBoundingClientRect().height / v.getBoundingClientRect().height, topScrolls: top.scrollHeight - top.clientHeight, pageScrolls: doc.scrollHeight - doc.clientHeight, header: v.dataset.header };
       });
       assert.ok(m.share >= 0.5, `${vw}x${vh}: the runs keep at least half the height (${JSON.stringify(m)})`);
+      if (vh < 600) {
+        const row = await page.evaluate(() => { const ta = document.querySelector(".pc-composer__textarea").getBoundingClientRect(); const send = document.querySelector(".pc-composer__send--compact").getBoundingClientRect(); return { beside: send.left >= ta.right - 1 && send.top < ta.bottom, ta: Math.round(ta.height) }; });
+        assert.ok(row.beside, `${vw}x${vh}: a short pane's composer is one row, the send button beside the text (${JSON.stringify(row)})`);
+      }
       assert.ok(m.topScrolls <= 1 && m.pageScrolls <= 1, `${vw}x${vh}: nothing above the thread scrolls (${JSON.stringify(m)})`);
       if (m.header === "compact") {
         const toggle = page.locator('[data-action="toggle-header"]');
@@ -267,6 +272,20 @@ try {
         assert.equal(await toggle.getAttribute("aria-expanded"), "false", "Escape closes the card");
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-action")), "toggle-header", "focus returns to Controls");
       }
+    }
+    // --- the runs' share at 844×390 with the kit's own header row and composer, then with a ~90 px footer
+    if (!other) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      const shares = {};
+      for (const f of [0, 90]) {
+        await page.goto(`${base}/?scene=view&footer=${f}&theme=${theme}`);
+        await page.locator(".pc-chat-thread").waitFor();
+        await page.waitForTimeout(300);
+        shares[f] = await page.evaluate(() => { const v = document.querySelector(".pc-automation-view").getBoundingClientRect(); const t = document.querySelector(".pc-chat-thread").getBoundingClientRect(); return Math.round((t.height / v.height) * 1000) / 10; });
+        await shot(page, `view-844x390-footer${f}-${theme}`);
+      }
+      console.log(`share at 844x390 (${theme}): no footer ${shares[0]}%, footer 90px ${shares[90]}%`);
+      assert.ok(shares[0] >= 50, `844x390: the runs keep at least half (${shares[0]}%)`);
     }
     // --- long start / notes at 390×640 and 844×390: the row stays one line, the card stays in the view
     if (!other) for (const [vw, vh] of [[390, 640], [844, 390]]) {

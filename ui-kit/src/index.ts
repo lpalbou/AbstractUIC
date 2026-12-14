@@ -237,6 +237,7 @@ export type {
   DiscussResponse,
   Duration,
   LastOccurrence,
+  LastOccurrenceNotify,
   ManualEventPayload,
   Notify,
   OccurrenceArtifact,

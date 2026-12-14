@@ -9,6 +9,43 @@ ships.
 
 ## Unreleased
 
+## 0.10.29 - 2026-12-14
+
+Packages: `@abstractframework/panel-chat` 0.9.19 (from 0.9.18; needs `@abstractframework/ui-kit` `^0.9.33`) and
+`@abstractframework/ui-kit` 0.9.34 (from 0.9.33). Other packages retain their versions.
+
+Host notes: a host that mounts one chat per conversation passes back what `onUnsentChange` gave it as
+`initialUnsent` (AbstractCode web drops its DOM catch of the bubble's Delete; Observer and Assistant web let go of
+a talk attempt once its message leaves the list); the three apps can replace their own show-errors storage and
+talk-attempt bookkeeping with `useStoredShowErrors` and `ChatSendAttempts`.
+
+### Added
+
+- **The host is told about messages that could not be sent**: `WorkflowChat` and `AutomationChat`
+  `onUnsentChange(list, conversation)` get one conversation identity's messages (plain data, `ChatUnsentCopy`: id,
+  identity, words, mentions, route, reason, place) whenever they change, so chats of different identities can share
+  one host list (a Retry that goes after the chat unmounted is still told; drop the list at sign-out): a failed send adds one, a failed Retry changes its reason, and it leaves the list when a Retry goes, the
+  person deletes it, or Edit puts it back in the box. `initialUnsent` (read once, at mount) brings them back after a
+  remount, each under its own identity only (`conversationKey`, else `mentionSessionKey`, else `attachmentScope`;
+  a conversation with no identity is not reported).
+- **Shared helpers**: `useStoredShowErrors(storageKey)` returns the chat's `{ showErrors, onShowErrorsChange }`
+  remembered per key in this browser (hidden by default; no key or no storage: for the page view), with
+  `readStoredShowErrors` / `writeStoredShowErrors`; `ChatSendAttempts` keeps one request id per message (and the
+  first attempt's data, e.g. the run) so a Retry is the same request (`attempt`, `done`, `retain`, `keyOf`).
+
+### Changed
+
+- **Short panes**: a one-line composer (`rows={1}`, what `AutomationView` asks for under 600 px) is one row, the
+  send button beside the text (the text keeps 12ch; wide actions wrap), so the runs keep at least half of an 844×390
+  pane (66% with the kit's header row and composer). `AutomationView` measures what is below the header now (the
+  composer at rest, the host's `footer` card), so a footer that appears later counts, lines typed never flip the
+  header, and a compact header comes back full only with a 4% margin (`AUTOMATION_HEADER_MARGIN`).
+- The narrow jump band uses the thread's background (`--pc-thread-bg`).
+- Touch: the host's run actions in a footer (`renderRunActions`) are 44 px targets under a coarse pointer, like
+  Context.
+- ui-kit: `LastOccurrence.notify` is `LastOccurrenceNotify` (`{ title, body? }`: the list serves the title only);
+  the `list.json` fixture follows.
+
 ## 0.10.28 - 2026-12-13
 
 Packages: `@abstractframework/panel-chat` 0.9.18 (from 0.9.17) and `@abstractframework/ui-kit` 0.9.33 (from 0.9.32).

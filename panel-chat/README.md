@@ -506,6 +506,18 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   - A disabled Retry says the actual cause in the host's words (`busyLabel`,
     `blockedNotice`); `unsentDisabled` (card prop) may be a reason or a
     function of the message.
+  - The host is told: `onUnsentChange(list, conversation)` gives one
+    conversation identity's messages that could not be sent (`ChatUnsentCopy`,
+    plain data) whenever they change; a message leaves it when a Retry goes,
+    the person deletes it, or Edit puts it back. Keep one list for all
+    identities, replacing that identity's part, and pass it back as
+    `initialUnsent` (on `WorkflowChat` or `AutomationChat`): a "Not sent"
+    message survives a remount and shows only under its own identity. Drop the
+    list when the person signs out or another account signs in.
+  - Helpers: `useStoredShowErrors(storageKey)` (the earlier-errors choice per
+    key: spread its `{ showErrors, onShowErrorsChange }` on the chat) and
+    `ChatSendAttempts` (one request id per message, so a Retry is the same
+    request; `done` / `retain` once its message left the unsent list).
   - A bare `ChatThread` host with its own send sets `unsent` on its own user
     message, passes `onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent` if
     it offers them) in `messageProps`, and clears `unsent` when the send goes.
@@ -531,7 +543,8 @@ below as the page's one scroll surface, which keeps at least 55% of the view's h
 the full header would leave less, it is one row (start, title, state, **Controls**) and Controls opens
 the card over the runs (Escape or "Hide controls" closes it; `AUTOMATION_VIEW_WORDS`). Under 600 px
 of height (`AUTOMATION_SHORT_PANE_PX`) the chips are one swipeable row and the composer starts at one
-line. Give it the full height of its pane (it is `height: 100%`, a flex column).
+line, on one row (the send button beside the text). What is below the header (the composer, the
+host's `footer`) is measured as it is now. Give it the full height of its pane (it is `height: 100%`, a flex column).
 
 `AvatarConversation` (the Avatar view: one live line and the latest answer, not a scrolling
 conversation) has neither the jump buttons nor the errors line; `RunContextDialog` lists a run's

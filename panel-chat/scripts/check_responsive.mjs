@@ -100,6 +100,12 @@ for (const sel of [".pc-auto-foot__action", ".pc-auto-foot__sent-message > summa
 // Context is one short word (41px at 12px): its touch target is 44px wide as well (2026-11-28).
 if (resolve(coarse, ".pc-auto-foot__action")["min-width"] !== "var(--tap-min, 44px)") fail("coarse: the run footer's Context button must be 44px wide too (min-width: var(--tap-min, 44px))");
 {
+  const one = resolve(css, ".pc-composer.pc-composer--compact[data-one-row]");
+  if (one["flex-direction"] !== "row") fail("a one-line composer (rows=1) puts the actions beside the text: flex-direction: row");
+  if (resolve(css, ".pc-composer--compact[data-one-row] > .pc-composer__textarea")["min-width"] !== "12ch") fail("a one-line composer keeps the text at least 12ch wide (wide actions wrap)");
+}
+if (resolve(coarse, ".pc-auto-foot button")["min-height"] !== "var(--tap-min, 44px)" || resolve(coarse, ".pc-auto-foot button")["min-width"] !== "var(--tap-min, 44px)") fail("coarse: the host's run actions in a footer are 44px targets (.pc-auto-foot button)");
+{
   // A narrow THREAD (a phone, a 320px drawer on a desktop): a container query on the thread.
   const phone = blocks_of(css, /@container pc-thread \(max-width: 479\.98px\)\s*\{/g);
   const wide = blocks_of(css, /@container pc-thread \(min-width: 480px\)\s*\{/g);
@@ -114,7 +120,7 @@ if (resolve(coarse, ".pc-auto-foot__action")["min-width"] !== "var(--tap-min, 44
   if (resolve(css, ".pc-chat-errors").position === "sticky") fail("the pill itself is not sticky: the band is");
   const band = resolve(phone, ".pc-chat-jump");
   if (band.height !== "var(--tap-min, 44px)" || band["align-self"] !== "stretch") fail(`phone: the jump row must be a real 44px band across the thread's bottom edge (height: var(--tap-min, 44px); align-self: stretch), got ${JSON.stringify(band)}`);
-  if (!/--ui-surface-0/.test(resolve(phone, ".pc-chat-jump::before").background || "")) fail("phone: the jump band must put the chat's surface behind the buttons (::before background var(--ui-surface-0, …)), so text scrolls under the edge, never under a button");
+  if (!/^var\(--pc-thread-bg,/.test(resolve(phone, ".pc-chat-jump::before").background || "")) fail("phone: the jump band must put the thread's own background behind the buttons (::before background var(--pc-thread-bg, …)), so text scrolls under the edge, never under a button");
   const st = resolve(phone, ".pc-chat-jump__stack");
   if (st["flex-direction"] !== "row" || st.bottom !== "0") fail(`phone: the jump buttons sit side by side at the band's bottom, never lifted over text (flex-direction: row; bottom: 0), got ${JSON.stringify(st)}`);
   const b = resolve(phone, ".pc-chat-jump__button");

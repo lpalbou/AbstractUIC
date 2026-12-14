@@ -473,6 +473,73 @@ const submit = async (t) => {
   }
 }
 
+// --- the host keeps the unsent list (initialUnsent / onUnsentChange, 0.9.19) --------------------------
+{
+  const told = [];
+  let fail = "offline";
+  const props = { messages: [hello], draft: "Keep me", onDraftChange() {}, conversationKey: "s1", onUnsentChange: (l, conv) => told.push(Object.assign(l, { conv })), onSend: async () => { if (fail) throw new Error(fail); } };
+  const t = mount(WorkflowChat, props);
+  check("unsent list: nothing told on mount", told.length === 0);
+  await submit(t);
+  check("unsent list: a failed send is told, as plain data under its identity", told.length === 1 && told[0].conv === "s1" && told[0].length === 1 && told[0][0].conversation === "s1" && told[0][0].text === "Keep me" && told[0][0].reason === "offline" && !("sending" in told[0][0]), told);
+  fail = "still offline";
+  act(t).onRetryUnsent(unsentOf(t)[0]);
+  await t.settle();
+  check("unsent list: a Retry in flight is not told; a failed Retry tells the new reason", told.length === 2 && told[1][0].reason === "still offline", told.map((l) => l.map((c) => c.reason)));
+  const kept = told.at(-1);
+  t.unmount();
+  // Remounted (a host that mounts one chat per conversation): the copy is back, in its own conversation only.
+  const told2 = [];
+  const u = mount(WorkflowChat, { ...props, initialUnsent: kept, onUnsentChange: (l) => told2.push(l) });
+  check("initialUnsent: back after a remount, in its conversation", unsentOf(u).length === 1 && unsentOf(u)[0].content === "Keep me" && told2.length === 0);
+  u.rerender({ conversationKey: "s2", messages: [] });
+  check("initialUnsent: never under another identity", unsentOf(u).length === 0);
+  u.rerender({ conversationKey: "s1", messages: [hello] });
+  act(u).onDiscardUnsent(unsentOf(u)[0]);
+  u.render();
+  check("unsent list: Delete tells the host (the list without it)", told2.length === 1 && told2[0].length === 0);
+  const v = mount(WorkflowChat, { messages: [hello], draft: "No key", onDraftChange() {}, onUnsentChange: (l) => told2.push(l), onSend: async () => { throw new Error("offline"); } });
+  await submit(v);
+  check("unsent list: a conversation without identity is not told (it could not be told apart later)", told2.length === 1 && unsentOf(v).length === 1);
+}
+
+{
+  // Per identity: two chats sharing one host list never undo each other.
+  const host = [];
+  const merge = (list, conv) => { const rest = host.filter((c) => c.conversation !== conv); host.length = 0; host.push(...rest, ...list); };
+  const a = mount(WorkflowChat, { messages: [hello], draft: "From A", onDraftChange() {}, conversationKey: "A", onUnsentChange: merge, onSend: async () => { throw new Error("offline"); } });
+  const b = mount(WorkflowChat, { messages: [hello], draft: "From B", onDraftChange() {}, conversationKey: "B", onUnsentChange: merge, onSend: async () => { throw new Error("offline"); } });
+  await submit(a);
+  await submit(b);
+  check("shared list: each chat tells only its own identity (both kept)", host.length === 2 && host.some((c) => c.conversation === "A") && host.some((c) => c.conversation === "B"), host);
+  act(b).onDiscardUnsent(unsentOf(b)[0]);
+  b.render();
+  check("shared list: B's delete leaves A's copy", host.length === 1 && host[0].conversation === "A");
+}
+{
+  // A Retry that goes after the chat unmounted is still told.
+  const told = [];
+  let release;
+  let mode = "fail";
+  const t = mount(WorkflowChat, { messages: [hello], draft: "Retry later", onDraftChange() {}, conversationKey: "s", onUnsentChange: (l, conv) => told.push([conv, l.length]), onSend: () => (mode === "fail" ? Promise.reject(new Error("offline")) : new Promise((r) => (release = r))) });
+  await submit(t);
+  mode = "pending";
+  act(t).onRetryUnsent(unsentOf(t)[0]);
+  await t.settle();
+  t.unmount();
+  release();
+  await new Promise((r) => setTimeout(r, 5));
+  check("unmount: a Retry that goes afterwards is told (the list without it)", JSON.stringify(told.at(-1)) === JSON.stringify(["s", 0]), told);
+}
+{
+  // AutomationChat forwards both (the apps' talk goes through it).
+  const kept = [{ id: "unsent:x:1", conversation: "auto-7", text: "Talk", mentions: [], route: { kind: "send" }, reason: "offline", after: null }];
+  const onUnsentChange = () => {};
+  const a = mount(AutomationChat, { summary: { automation_id: "auto-7", title: "t", status: "active", occurrence_count: 0, attention: { items: [] } }, occurrences: [], onTalk: async () => {}, initialUnsent: kept, onUnsentChange });
+  const wc = find(a.tree, (n) => n.type === WorkflowChat);
+  check("AutomationChat: initialUnsent and onUnsentChange reach the chat", wc?.props.initialUnsent === kept && wc?.props.onUnsentChange === onUnsentChange);
+}
+
 if (failures) {
   console.error(`check_chat_unsent: ${failures} of ${checks} checks FAILED`);
   process.exit(1);

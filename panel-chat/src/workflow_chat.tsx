@@ -34,7 +34,7 @@ import {
 import type { StreamRepliesMode } from "./llm_delta.js";
 import { AvatarConversation, type AvatarConversationOptions } from "./avatar_conversation.js";
 import { mentionSendPayload, mentionsAfterSend, mentionsInText, mentionsWithInserted, unsentMentionsOf, type ChatMention, type ChatMentionCandidate, type ChatMentionSent } from "./mentions.js";
-import { isStoppedSend, sendFailureReason, unsentArrived, unsentStep, withUnsentMessages, type ChatUnsentWords, type UnsentSend, type UnsentStep } from "./chat_unsent.js";
+import { isStoppedSend, sendFailureReason, unsentArrived, unsentCopy, unsentFromCopy, unsentStep, withUnsentMessages, type ChatUnsentCopy, type ChatUnsentWords, type UnsentSend, type UnsentStep } from "./chat_unsent.js";
 
 /** What the host's steer door answered (`POST commands {type:"inject_guidance"}`
  * answers `{accepted, duplicate, seq}`; ui-kit `SteerSubmitResult` fits). */
@@ -132,6 +132,23 @@ export type WorkflowChatProps = {
   conversationKey?: string;
   /** The words of a message that could not be sent (`CHAT_UNSENT_WORDS`). */
   unsentWords?: Partial<ChatUnsentWords>;
+  /**
+   * The messages that could not be sent, as the host last received them from `onUnsentChange`: read
+   * once, when the chat mounts, so a "Not sent" message survives a remount (a host that mounts one
+   * chat per conversation). Each shows only under its own conversation identity.
+   */
+  initialUnsent?: readonly ChatUnsentCopy[];
+  /**
+   * Told, for one conversation identity at a time, its messages that could not be sent whenever they
+   * change: `(list, conversation)`. One is added on a failed send, its reason changes on a failed
+   * Retry, and it leaves the list when a Retry goes (even after the chat unmounted), when the person
+   * deletes it, or when Edit puts it back in the box. A host keeps a list for all identities,
+   * replacing that identity's part (`kept = [...kept.filter((c) => c.conversation !== conversation),
+   * ...list]`), passes it back as `initialUnsent`, and lets go of what it holds for a message that left
+   * it (a request id kept for a Retry). Chats of different identities can share one list. Drop the
+   * list when the person signs out or another account signs in.
+   */
+  onUnsentChange?: (list: ChatUnsentCopy[], conversation: string) => void;
   /** Authenticated app-origin artifact reads, never model-provided URLs. */
   artifactFetch?: AfGatewayFetch;
   attachmentScope?: string;
@@ -321,7 +338,30 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
     retry?: boolean;
   } | null>(null);
   // Messages that could not be sent, every conversation's (each shows and retries only in its own).
-  const [unsent, setUnsent] = useState<UnsentSend[]>([]);
+  const [unsent, setUnsent] = useState<UnsentSend[]>(() => (Array.isArray(props.initialUnsent) ? props.initialUnsent.map(unsentFromCopy) : []));
+  // The host is told the list whenever what it would keep changes (never for a mere "sending").
+  // Per conversation identity: only an identity whose copies changed is told, with its copies alone,
+  // so two chats sharing one host list never undo each other.
+  const reportedRef = useRef<Map<string, string> | null>(null);
+  const onUnsentChangeRef = useRef(props.onUnsentChange);
+  onUnsentChangeRef.current = props.onUnsentChange;
+  const reportUnsent = (list: readonly UnsentSend[]) => {
+    const by = new Map<string, ChatUnsentCopy[]>();
+    for (const e of list) {
+      const c = unsentCopy(e);
+      if (c) by.set(c.conversation, [...(by.get(c.conversation) || []), c]);
+    }
+    const first = reportedRef.current === null;
+    const before = reportedRef.current ?? new Map<string, string>();
+    const next = new Map<string, string>();
+    for (const [k, v] of by) next.set(k, JSON.stringify(v));
+    reportedRef.current = next;
+    if (first) return;
+    for (const k of new Set([...before.keys(), ...next.keys()])) {
+      if (before.get(k) !== next.get(k)) onUnsentChangeRef.current?.(by.get(k) ?? [], k);
+    }
+  };
+  useEffect(() => reportUnsent(unsent), [unsent]);
   const unsentRef = useRef(unsent);
   unsentRef.current = unsent;
   const stepUnsent = (step: UnsentStep) => setUnsent((list) => unsentStep(list, step));
@@ -618,7 +658,8 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
     const sentPayload = retry ? retry.mentions : given ? given.mentions ?? [] : sentMentions(text);
     const list = Array.isArray(props.messages) ? props.messages : [];
     const entry: UnsentSend = retry ?? {
-      id: `unsent:${++unsentSeq.current}`,
+      // Unique across mounts (copies a host keeps come back with their ids).
+      id: `unsent:${Date.now().toString(36)}:${++unsentSeq.current}`,
       conversation: asked,
       text,
       chips: mentionsInText(text, held),
@@ -676,6 +717,8 @@ export function WorkflowChat(props: WorkflowChatProps): React.ReactElement {
       }
       if (retry) {
         stepUnsent({ type: "sent", id: retry.id });
+        // Gone while it was sending: the host still hears it went (no state to update any more).
+        if (!mountedRef.current) reportUnsent(unsentRef.current.filter((e) => e.id !== retry.id));
         // The message went, some of its mentions did not: their chips and the words back in the
         // box for the resend, and the notice says so (never dropped silently).
         const keep = unsentMentionsOf(result);

@@ -166,7 +166,9 @@ panel-chat's `AutomationView` is the page for one automation in every app: `Auto
 below as the page's one scroll surface. The runs keep at least 55% of the view's height: otherwise the
 header is one row (the host's `start`, the title, the state, **Controls**) and the card opens over the
 runs. On a short pane the chips are one swipeable row (`AutomationHeaderCard` `chipRow="scroll"`) and the
-composer starts at one line. Hosts delete their own page layout for it.
+composer is one row. A footer card the host passes counts in what the runs keep. Hosts delete their own
+page layout for it. For "talk about its latest run", `ChatSendAttempts` keeps the request id a Retry
+reuses (and the run the words were written for).
 
 ## AutomationPanel
 

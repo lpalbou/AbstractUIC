@@ -2726,7 +2726,7 @@ Components:
 - Live replies: `WorkflowTransport.streamLedger(runId, after, onStep, signal, onOpen?, onDelta?)` — `onDelta(event: LlmDelta | LlmDeltaEnd)` receives the gateway's `llm.delta` / `llm.delta_end` frames (never the ledger cursor); `llmDeltaFromSse(eventName, data)`, `validateLlmDeltaEvent(value, eventName?)`, `isLlmDeltaEnd()`, `describeStreamUnavailable(detail?)`, `streamRepliesRuntime(mode)` (→ the `_runtime.stream` run-input entry), the event-name constants `LLM_DELTA_EVENT` / `LLM_DELTA_END_EVENT`; types `LlmDelta`, `LlmDeltaEnd`, `LlmDeltaEvent`, `LlmDeltaChannel`, `LlmDeltaEndReason`, `LlmStreamUnavailableDetail`, `StreamRepliesMode`; controller option `liveRenderIntervalMs` (default 60, also on `useWorkflowSession`). See [panel-chat README](../panel-chat/README.md#live-replies-streaming) While a live message (`ChatMessage.live`) has no text and no media, its body shows `WorkingDots` named by `live.label` (default "Working") (0.9.14); `WorkingDots` is also exported from the vendored `conversation` entry.
 - File drop and paste: `WorkflowChat`'s `onFiles(files)` turns on the drop zone and paste-to-attach (folders are refused with a visible message); the pure helpers behind it are exported too: `dragCarriesFiles()`, `draggedFileCount()`, `dropZoneLabel()`, `droppedFiles()`, `folderRefusal()`, `pastedFileName()`, `pastedFiles()`, `DragPresence` (see `panel-chat/src/file_drop.ts`)
 - `ToolActivity`, `ToolActivityGroup` (tool-call rendering; a process-spawning call shows its command-sandbox line first in its detail), `toolSandbox(result)` + `ToolSandboxLine` (the line `Sandbox: <label> · N workspaces enforced` / `Sandbox: none — refused` and the enforced paths, from the ledger's `output.sandbox`), `StatDetailPanel` + `statDetail()` (token/time/tool statistics), `formatDuration(ms)` (the chat's one duration format, "4.2s" / "3m 26s"; 0.6.1). A tool row whose `WorkflowToolActivity.approvalWait` is set (the call waited for the person's decision: the replay view's `wait.kind == "tool_approval"` with an `outcome`, or the ledger's `waiting` approval row) reads "3m 26s incl. approval wait" (0.6.1)
-- Hidden errors and Not sent (0.9.17, every thread): `ChatThread` / `WorkflowChat` `showErrors?` (default hidden), `onShowErrorsChange?(show)`, `errorWords?: Partial<ChatErrorWords>`, `keepVisible?: string[]`, `unreadIds?: string[]` (counted in the line when hidden: "28 failed runs hidden, 12 new"); `chatHiddenErrors(messages, keep, unreadIds) → {hidden, count, unread}` is the rule (an earlier `level: "error"` message hidden with its `ChatMessage.turnKey`; never the newest entry (the last message that is not unsent), an error newer than the last sent user message, a kept id or `openAt.messageId`, an `unsent` or `live` message), `chatErrorsLabel(count, shown, words?, unread?)`, `CHAT_ERROR_WORDS`. `ChatMessage.unsent?: ChatUnsent` (`{reason, sending?}`, data) draws "Not sent" and the reason under a user message; its buttons are the thread's: `ChatMessageCardProps` / `messageProps` `onRetryUnsent?(message)`, `onEditUnsent?(message)`, `onDiscardUnsent?(message)`, `unsentDisabled?`, `unsentWords?` (`CHAT_UNSENT_WORDS`). `WorkflowChat` makes such messages itself when `onSend` / `steer.onSteer` rejects (Retry = the same route once, same words and mentions; not for a pending send, an `AbortError`, or a rejection carrying `unsentMentions`; an attachment not attached yet is the composer's notice) and keeps them per `conversationKey?`, the one conversation identity (`mentionSessionKey`, `attachmentScope`, `avatarConversation.sessionKey` default to it), words `unsentWords?`; the kit-made messages have `unsent` set and ids starting with "unsent:". Types `ChatUnsent`, `ChatUnsentWords`, `ChatErrorWords`. `AutomationChat` passes its automation id as `conversationKey`, the noun `AUTOMATION_CHAT_ERROR_WORDS`, its unseen results as `unreadIds`, and takes `showErrors?` / `onShowErrorsChange?` and `renderRunActions?(row)` (the host's buttons in a run's task footer). The jump buttons sit at a fixed spot in a 40 px right gutter (a thread under 480 px: a band at its bottom edge), follow the person's scroll with `autoScroll={false}` too; `chatJumpLift` is removed. 0.9.18: `WorkflowChat` `sendRef` (a host's own send through the chat: `WorkflowChatSend`, `ChatSendOutcome`), the line's band (`--pc-thread-bg`), `RovingToolbar` run footers, attempts and the run id in `AutomationChat` / `RunContextBody` (`runId`, `RUN_CONTEXT_ID_LABEL`), Retry reasons from `busyLabel` / `blockedNotice`. See the [README](../panel-chat/README.md#errors-and-messages-that-could-not-be-sent)
+- Hidden errors and Not sent (0.9.17, every thread): `ChatThread` / `WorkflowChat` `showErrors?` (default hidden), `onShowErrorsChange?(show)`, `errorWords?: Partial<ChatErrorWords>`, `keepVisible?: string[]`, `unreadIds?: string[]` (counted in the line when hidden: "28 failed runs hidden, 12 new"); `chatHiddenErrors(messages, keep, unreadIds) → {hidden, count, unread}` is the rule (an earlier `level: "error"` message hidden with its `ChatMessage.turnKey`; never the newest entry (the last message that is not unsent), an error newer than the last sent user message, a kept id or `openAt.messageId`, an `unsent` or `live` message), `chatErrorsLabel(count, shown, words?, unread?)`, `CHAT_ERROR_WORDS`. `ChatMessage.unsent?: ChatUnsent` (`{reason, sending?}`, data) draws "Not sent" and the reason under a user message; its buttons are the thread's: `ChatMessageCardProps` / `messageProps` `onRetryUnsent?(message)`, `onEditUnsent?(message)`, `onDiscardUnsent?(message)`, `unsentDisabled?`, `unsentWords?` (`CHAT_UNSENT_WORDS`). `WorkflowChat` makes such messages itself when `onSend` / `steer.onSteer` rejects (Retry = the same route once, same words and mentions; not for a pending send, an `AbortError`, or a rejection carrying `unsentMentions`; an attachment not attached yet is the composer's notice) and keeps them per `conversationKey?`, the one conversation identity (`mentionSessionKey`, `attachmentScope`, `avatarConversation.sessionKey` default to it), words `unsentWords?`; the kit-made messages have `unsent` set and ids starting with "unsent:". Types `ChatUnsent`, `ChatUnsentWords`, `ChatErrorWords`. `AutomationChat` passes its automation id as `conversationKey`, the noun `AUTOMATION_CHAT_ERROR_WORDS`, its unseen results as `unreadIds`, and takes `showErrors?` / `onShowErrorsChange?` and `renderRunActions?(row)` (the host's buttons in a run's task footer). The jump buttons sit at a fixed spot in a 40 px right gutter (a thread under 480 px: a band at its bottom edge), follow the person's scroll with `autoScroll={false}` too; `chatJumpLift` is removed. 0.9.18: `WorkflowChat` `sendRef` (a host's own send through the chat: `WorkflowChatSend`, `ChatSendOutcome`), the line's band (`--pc-thread-bg`), `RovingToolbar` run footers, attempts and the run id in `AutomationChat` / `RunContextBody` (`runId`, `RUN_CONTEXT_ID_LABEL`), Retry reasons from `busyLabel` / `blockedNotice`. 0.9.19: `WorkflowChat` `onUnsentChange(list, conversation)` / `initialUnsent` (`ChatUnsentCopy`), `useStoredShowErrors`, `readStoredShowErrors`, `writeStoredShowErrors`, `ChatSendAttempts`; a one-line composer is one row (`data-one-row`). ui-kit 0.9.34: `LastOccurrenceNotify`. See the [README](../panel-chat/README.md#errors-and-messages-that-could-not-be-sent)
 - `ChatThread` (thread container; renders a list of messages; `ChatThreadProps`). `openAt?: {key, messageId}` (0.9.16, also on `WorkflowChat`): the thread opens with that message at the top instead of at the bottom, once per `key`, and does not follow the bottom again until the person scrolls there; absent = as before, and the markup is the same either way
 - `ChatMessageCard` (single message rendering; `message.author` names who answered, see "Who answered" below; without it
   `message.title` names the speaker — assistants render their entity/agent name when provided, falling back to "Agent"). Read aloud:
@@ -4275,7 +4275,9 @@ panel-chat's `AutomationView` is the page for one automation in every app: `Auto
 below as the page's one scroll surface. The runs keep at least 55% of the view's height: otherwise the
 header is one row (the host's `start`, the title, the state, **Controls**) and the card opens over the
 runs. On a short pane the chips are one swipeable row (`AutomationHeaderCard` `chipRow="scroll"`) and the
-composer starts at one line. Hosts delete their own page layout for it.
+composer is one row. A footer card the host passes counts in what the runs keep. Hosts delete their own
+page layout for it. For "talk about its latest run", `ChatSendAttempts` keeps the request id a Retry
+reuses (and the run the words were written for).
 
 ## AutomationPanel
 
@@ -6731,6 +6733,18 @@ chat), so these come with the new kit (0.9.17). A host with its OWN message list
   - A disabled Retry says the actual cause in the host's words (`busyLabel`,
     `blockedNotice`); `unsentDisabled` (card prop) may be a reason or a
     function of the message.
+  - The host is told: `onUnsentChange(list, conversation)` gives one
+    conversation identity's messages that could not be sent (`ChatUnsentCopy`,
+    plain data) whenever they change; a message leaves it when a Retry goes,
+    the person deletes it, or Edit puts it back. Keep one list for all
+    identities, replacing that identity's part, and pass it back as
+    `initialUnsent` (on `WorkflowChat` or `AutomationChat`): a "Not sent"
+    message survives a remount and shows only under its own identity. Drop the
+    list when the person signs out or another account signs in.
+  - Helpers: `useStoredShowErrors(storageKey)` (the earlier-errors choice per
+    key: spread its `{ showErrors, onShowErrorsChange }` on the chat) and
+    `ChatSendAttempts` (one request id per message, so a Retry is the same
+    request; `done` / `retain` once its message left the unsent list).
   - A bare `ChatThread` host with its own send sets `unsent` on its own user
     message, passes `onRetryUnsent` (and `onDiscardUnsent` / `onEditUnsent` if
     it offers them) in `messageProps`, and clears `unsent` when the send goes.
@@ -6756,7 +6770,8 @@ below as the page's one scroll surface, which keeps at least 55% of the view's h
 the full header would leave less, it is one row (start, title, state, **Controls**) and Controls opens
 the card over the runs (Escape or "Hide controls" closes it; `AUTOMATION_VIEW_WORDS`). Under 600 px
 of height (`AUTOMATION_SHORT_PANE_PX`) the chips are one swipeable row and the composer starts at one
-line. Give it the full height of its pane (it is `height: 100%`, a flex column).
+line, on one row (the send button beside the text). What is below the header (the composer, the
+host's `footer`) is measured as it is now. Give it the full height of its pane (it is `height: 100%`, a flex column).
 
 `AvatarConversation` (the Avatar view: one live line and the latest answer, not a scrolling
 conversation) has neither the jump buttons nor the errors line; `RunContextDialog` lists a run's
@@ -8065,7 +8080,7 @@ npm test
 
 {
   "name": "@abstractframework/abstractuic-monorepo",
-  "version": "0.10.28",
+  "version": "0.10.29",
   "private": true,
   "description": "AbstractUIC - UI packages for AbstractFramework",
   "workspaces": [
@@ -8090,7 +8105,7 @@ npm test
 
 {
   "name": "@abstractframework/ui-kit",
-  "version": "0.9.33",
+  "version": "0.9.34",
   "description": "Shared theme tokens and React components for AbstractFramework apps on AbstractGateway: app shell and signed-in identity, drawer system, gateway connection, provider/model picker, tool editor and chat tool policy, voice settings and microphone button, file viewer, automations, console islands.",
   "type": "module",
   "author": "Laurent-Philippe Albou",
@@ -8170,7 +8185,7 @@ npm test
 
 {
   "name": "@abstractframework/panel-chat",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "description": "The chat surface for AbstractFramework apps on AbstractGateway: workflow chat with live replies, questions and approvals, a chat's tool policy on the gateway, attachments and generated media, the Docs assistant, and Markdown/JSON rendering.",
   "type": "module",
   "author": "Laurent-Philippe Albou",
@@ -8216,7 +8231,7 @@ npm test
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm test",
-    "test": "npm run build && tsc --noEmit --noUnusedLocals --noUnusedParameters -p . && node scripts/extract_transcript_slice.mjs --check && node scripts/check_panel_chat.mjs && node scripts/check_chat_media.mjs && node scripts/check_workflow_runtime.mjs && node scripts/check_workflow_evidence.mjs && node scripts/check_event_target.mjs && node scripts/check_tool_supervision.mjs && node scripts/check_message_files_links.mjs && node scripts/check_tool_presentation.mjs && node scripts/check_composer_stop.mjs && node scripts/check_stop_states.mjs && node scripts/check_file_drop.mjs && node scripts/check_live_replies.mjs && node scripts/check_automation_badges.mjs && node scripts/check_automation_markdown.mjs && node scripts/check_present_interaction.mjs && node scripts/check_workspace_browser.mjs && node scripts/check_approval_sync.mjs && node scripts/check_responsive.mjs && node scripts/check_secure_context.mjs && node scripts/check_docs_assistant.mjs && node scripts/check_docs_voice.mjs && node scripts/check_tool_sandbox.mjs && node scripts/check_chat_surface.mjs && node scripts/check_chat_open_at.mjs && node scripts/check_automation_chat.mjs && node scripts/check_automation_view.mjs && node scripts/check_chat_jump.mjs && node scripts/check_chat_errors.mjs && node scripts/check_chat_unsent.mjs && node scripts/check_mentions.mjs && node scripts/check_notices.mjs && node scripts/check_docs_panel.mjs && node scripts/check_session_policy.mjs && node scripts/check_replay_view.mjs && node scripts/check_replay_view_session.mjs && node scripts/check_replay_turn_gaps.mjs && node scripts/check_polish.mjs && node scripts/check_voice_playback.mjs && node scripts/check_message_footer.mjs && node scripts/check_read_aloud.mjs && node scripts/check_avatar_conversation.mjs && node scripts/check_chat_defaults.mjs && tsc -p scripts/types/tsconfig.json"
+    "test": "npm run build && tsc --noEmit --noUnusedLocals --noUnusedParameters -p . && node scripts/extract_transcript_slice.mjs --check && node scripts/check_panel_chat.mjs && node scripts/check_chat_media.mjs && node scripts/check_workflow_runtime.mjs && node scripts/check_workflow_evidence.mjs && node scripts/check_event_target.mjs && node scripts/check_tool_supervision.mjs && node scripts/check_message_files_links.mjs && node scripts/check_tool_presentation.mjs && node scripts/check_composer_stop.mjs && node scripts/check_stop_states.mjs && node scripts/check_file_drop.mjs && node scripts/check_live_replies.mjs && node scripts/check_automation_badges.mjs && node scripts/check_automation_markdown.mjs && node scripts/check_present_interaction.mjs && node scripts/check_workspace_browser.mjs && node scripts/check_approval_sync.mjs && node scripts/check_responsive.mjs && node scripts/check_secure_context.mjs && node scripts/check_docs_assistant.mjs && node scripts/check_docs_voice.mjs && node scripts/check_tool_sandbox.mjs && node scripts/check_chat_surface.mjs && node scripts/check_chat_open_at.mjs && node scripts/check_automation_chat.mjs && node scripts/check_automation_view.mjs && node scripts/check_chat_jump.mjs && node scripts/check_chat_errors.mjs && node scripts/check_chat_unsent.mjs && node scripts/check_chat_helpers.mjs && node scripts/check_mentions.mjs && node scripts/check_notices.mjs && node scripts/check_docs_panel.mjs && node scripts/check_session_policy.mjs && node scripts/check_replay_view.mjs && node scripts/check_replay_view_session.mjs && node scripts/check_replay_turn_gaps.mjs && node scripts/check_polish.mjs && node scripts/check_voice_playback.mjs && node scripts/check_message_footer.mjs && node scripts/check_read_aloud.mjs && node scripts/check_avatar_conversation.mjs && node scripts/check_chat_defaults.mjs && tsc -p scripts/types/tsconfig.json"
   },
   "peerDependencies": {
     "@abstractframework/ui-kit": "^0.9.33",
@@ -8655,6 +8670,7 @@ export type {
   DiscussResponse,
   Duration,
   LastOccurrence,
+  LastOccurrenceNotify,
   ManualEventPayload,
   Notify,
   OccurrenceArtifact,
@@ -13348,8 +13364,12 @@ export type LastOccurrence = {
   fired_at: Timestamp;
   finished_at?: Timestamp;
   excerpt: string;
-  notify: Notify | null;
+  /** What was sent for the newest run: the list serves its title only (AbstractGateway 0.30+). */
+  notify: LastOccurrenceNotify | null;
 };
+
+/** `LastOccurrence.notify`: the title; `body` is absent on current gateways (older ones served it). */
+export type LastOccurrenceNotify = { title: string; body?: string };
 
 /** What a running run is doing now (`AutomationLive.state`). A run waiting to retry has no `live`
  * (`CurrentOccurrence.status` `"backoff"` says so). */
@@ -17673,7 +17693,7 @@ export { READ_ALOUD_INITIAL, readAloudPhase, readAloudStep } from "./read_aloud.
 export type { ReadAloudInput, ReadAloudPhase, ReadAloudReply, ReadAloudState } from "./read_aloud.js";
 export { formatMessageStamp, messageStampTitle, messageStampIso, localDayKey, useLocalDay } from "./message_footer.js";
 export { ChatThread, CHAT_ERROR_WORDS, CHAT_JUMP_HIDE_MS, CHAT_JUMP_WORDS, chatErrorsLabel, chatHiddenErrors, type ChatErrorWords, type ChatThreadProps } from "./chat_thread.js";
-export { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentWords } from "./chat_unsent.js";
+export { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentCopy, type ChatUnsentWords } from "./chat_unsent.js";
 export { WorkingDots } from "./working_dots.js";
 export { ToolActivity, ToolActivityGroup, toolArguments, toolPreview } from "./tool_activity.js";
 export { ToolSandboxLine, toolSandbox, sandboxEvidence, type ToolSandbox, type ToolSandboxRow } from "./sandbox_line.js";
@@ -17791,7 +17811,8 @@ export {
   type RunContextTarget,
 } from "./run_context.js";
 export { RovingToolbar, rovingIndex } from "./roving_toolbar.js";
-export { AutomationView, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
+export { ChatSendAttempts, readStoredShowErrors, useStoredShowErrors, writeStoredShowErrors } from "./chat_helpers.js";
+export { AutomationView, AUTOMATION_HEADER_MARGIN, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
 export { presentInteraction, type InteractionController, type PresentInteractionOptions } from "./present_interaction.js";
 export {
   WorkspaceBrowser,
@@ -18450,7 +18471,8 @@ export const ChatComposer = React.forwardRef<HTMLTextAreaElement, ChatComposerPr
   ) : null;
 
   return (
-    <div className={["pc-composer", compact ? "pc-composer--compact" : "", props.className].filter(Boolean).join(" ")}>
+    // One line (`rows={1}`, a short pane): the actions sit beside the text, one row in all.
+    <div className={["pc-composer", compact ? "pc-composer--compact" : "", props.className].filter(Boolean).join(" ")} {...(compact && rows === 1 ? { "data-one-row": "" } : {})}>
       {props.leading}
       {mentionLines}
       <textarea
@@ -19220,6 +19242,46 @@ export type UnsentSend = {
   /** The id of the thread's last message when it was sent (it shows right after it); null = the thread was empty. */
   after: string | null;
 };
+
+/**
+ * A message that could not be sent, as a host keeps it between mounts (`WorkflowChat`
+ * `onUnsentChange` / `initialUnsent`): plain data, under the conversation identity it was written in
+ * (`conversationKey`, else `mentionSessionKey`, else `attachmentScope`). Only messages of a keyed
+ * conversation are reported.
+ */
+export type ChatUnsentCopy = {
+  id: string;
+  /** The conversation identity it belongs to: shown and retried only there. */
+  conversation: string;
+  text: string;
+  mentions: ChatMentionSent[];
+  route: UnsentSend["route"];
+  reason: string;
+  /** The id of the thread's last message when it was sent; null = the thread was empty. */
+  after: string | null;
+};
+
+/** The host's copy of a kept message (null for one of an unkeyed conversation: it cannot be told apart later). */
+export function unsentCopy(e: UnsentSend): ChatUnsentCopy | null {
+  if (!e.conversation.startsWith("key:")) return null;
+  return { id: e.id, conversation: e.conversation.slice(4), text: e.text, mentions: e.mentions.map((m) => ({ ...m })), route: e.route, reason: e.reason, after: e.after };
+}
+
+/** A kept message from the host's copy (its chips are its mentions; never sending). */
+export function unsentFromCopy(c: ChatUnsentCopy): UnsentSend {
+  const mentions = Array.isArray(c.mentions) ? c.mentions : [];
+  return {
+    id: String(c.id),
+    conversation: `key:${c.conversation}`,
+    text: String(c.text ?? ""),
+    chips: mentions.map((m) => ({ id: m.id, name: m.name, kind: m.kind, ...(typeof m.start === "number" ? { start: m.start } : {}) })),
+    mentions,
+    route: c.route?.kind === "steer" ? { kind: "steer", mode: c.route.mode === "queue" ? "queue" : "guide" } : { kind: "send" },
+    reason: String(c.reason ?? ""),
+    sending: false,
+    after: typeof c.after === "string" ? c.after : null,
+  };
+}
 
 export type UnsentStep =
   | { type: "failed"; entry: UnsentSend }
@@ -26831,6 +26893,43 @@ repository tag (the private root `package.json` version) and lists the package v
 ships.
 
 ## Unreleased
+
+## 0.10.29 - 2026-12-14
+
+Packages: `@abstractframework/panel-chat` 0.9.19 (from 0.9.18; needs `@abstractframework/ui-kit` `^0.9.33`) and
+`@abstractframework/ui-kit` 0.9.34 (from 0.9.33). Other packages retain their versions.
+
+Host notes: a host that mounts one chat per conversation passes back what `onUnsentChange` gave it as
+`initialUnsent` (AbstractCode web drops its DOM catch of the bubble's Delete; Observer and Assistant web let go of
+a talk attempt once its message leaves the list); the three apps can replace their own show-errors storage and
+talk-attempt bookkeeping with `useStoredShowErrors` and `ChatSendAttempts`.
+
+### Added
+
+- **The host is told about messages that could not be sent**: `WorkflowChat` and `AutomationChat`
+  `onUnsentChange(list, conversation)` get one conversation identity's messages (plain data, `ChatUnsentCopy`: id,
+  identity, words, mentions, route, reason, place) whenever they change, so chats of different identities can share
+  one host list (a Retry that goes after the chat unmounted is still told; drop the list at sign-out): a failed send adds one, a failed Retry changes its reason, and it leaves the list when a Retry goes, the
+  person deletes it, or Edit puts it back in the box. `initialUnsent` (read once, at mount) brings them back after a
+  remount, each under its own identity only (`conversationKey`, else `mentionSessionKey`, else `attachmentScope`;
+  a conversation with no identity is not reported).
+- **Shared helpers**: `useStoredShowErrors(storageKey)` returns the chat's `{ showErrors, onShowErrorsChange }`
+  remembered per key in this browser (hidden by default; no key or no storage: for the page view), with
+  `readStoredShowErrors` / `writeStoredShowErrors`; `ChatSendAttempts` keeps one request id per message (and the
+  first attempt's data, e.g. the run) so a Retry is the same request (`attempt`, `done`, `retain`, `keyOf`).
+
+### Changed
+
+- **Short panes**: a one-line composer (`rows={1}`, what `AutomationView` asks for under 600 px) is one row, the
+  send button beside the text (the text keeps 12ch; wide actions wrap), so the runs keep at least half of an 844×390
+  pane (66% with the kit's header row and composer). `AutomationView` measures what is below the header now (the
+  composer at rest, the host's `footer` card), so a footer that appears later counts, lines typed never flip the
+  header, and a compact header comes back full only with a 4% margin (`AUTOMATION_HEADER_MARGIN`).
+- The narrow jump band uses the thread's background (`--pc-thread-bg`).
+- Touch: the host's run actions in a footer (`renderRunActions`) are 44 px targets under a coarse pointer, like
+  Context.
+- ui-kit: `LastOccurrence.notify` is `LastOccurrenceNotify` (`{ title, body? }`: the list serves the title only);
+  the `list.json` fixture follows.
 
 ## 0.10.28 - 2026-12-13
 
