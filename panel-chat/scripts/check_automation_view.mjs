@@ -41,11 +41,17 @@ const props = { header, chat, start: h("button", { type: "button", id: "back" },
 const plain = renderToStaticMarkup(h(AutomationView, props));
 check("markup: the header card, then the runs, the host's start in the top row", plain.includes('class="pc-automation-view"') && plain.includes("af-auto-headcard") && plain.indexOf("af-auto-headcard") < plain.indexOf("pc-automation-chat") && plain.includes('id="back"'));
 
-function view(page, threadHeight) {
+// The view's top (the header block) as measured: set on its element's ref.
+const setTop = (t, height) => {
+  const top = find(t.tree, (n) => n.props?.className === "pc-automation-view__top");
+  if (top?.ref) top.ref.current = { offsetHeight: height };
+};
+function view(page, threadHeight, topHeight = 0) {
   // Mounted on another automation, then this one: the measurement runs once the view's element is known.
   const t = mount(AutomationView, { ...props, header: { ...header, summary: { ...summary, automation_id: "a0" } } });
   const root = { clientHeight: page, querySelector: (sel) => (sel === ".pc-chat-thread" ? { clientHeight: threadHeight } : null) };
   t.tree.ref.current = root;
+  setTop(t, topHeight);
   t.rerender({ header });
   return t;
 }
@@ -77,13 +83,15 @@ function view(page, threadHeight) {
 {
   // Anti-flapping: once compact, the full header's last measurement decides (a taller page alone
   // does not bring it back until the full header would leave the runs 55%).
-  const t = view(650, 177);
+  const t = view(650, 177, 380);
+  setTop(t, 44); // the compact row
   const root = t.tree.ref.current;
   root.clientHeight = 700;
   root.querySelector = (sel) => (sel === ".pc-chat-thread" ? { clientHeight: 600 } : null);
   t.rerender({ header: { ...header, summary: { ...summary, automation_id: "a2" } } });
   check("re-measure while compact: a little taller stays compact (no flapping)", t.tree.props["data-header"] === "compact");
   root.clientHeight = 1400;
+  root.querySelector = (sel) => (sel === ".pc-chat-thread" ? { clientHeight: 1300 } : null);
   t.rerender({ header: { ...header, summary: { ...summary, automation_id: "a3" } } });
   check("re-measure while compact: tall enough for the full header → full", t.tree.props["data-header"] === "full");
 }
@@ -112,6 +120,55 @@ function view(page, threadHeight) {
   focused = null;
   t.tree.props.onKeyDown({ key: "ArrowRight", target: { tagName: "A" }, preventDefault() {} });
   check("roving: keys from inside an opened disclosure body move nothing", focused === null);
+}
+
+{
+  // The host's footer (and the composer) count in what the runs keep, measured now.
+  const without = view(1000, 600, 380);
+  const withFooter = view(1000, 520, 380);
+  check("footer: without it the full header fits", without.tree.props["data-header"] === "full");
+  check("footer: a footer card below takes the runs under 55% → compact", withFooter.tree.props["data-header"] === "compact");
+  const t = view(900, 700, 44);
+  setTop(t, 44);
+  const root = t.tree.ref.current;
+  root.querySelector = (sel) => (sel === ".pc-chat-thread" ? { clientHeight: 400 } : null);
+  t.rerender({ header: { ...header, summary: { ...summary, automation_id: "a9" } } });
+  check("footer: one that appears later counts too (the header goes compact)", t.tree.props["data-header"] === "compact");
+}
+{
+  const html = renderToStaticMarkup(h(pc.ChatComposer, { value: "", onChange() {}, rows: 1 }));
+  check("composer: one line (rows 1) is ONE row: the send button beside the text", html.includes("data-one-row"));
+  check("composer: two lines keep the row under the text", !renderToStaticMarkup(h(pc.ChatComposer, { value: "", onChange() {}, rows: 2 })).includes("data-one-row"));
+}
+
+{
+  check("hysteresis: compact stays until the runs would have 4% more than their share", automationHeaderCompact(1000, 430, 0.55, true) === true && automationHeaderCompact(1000, 430, 0.55, false) === false && automationHeaderCompact(1000, 400, 0.55, true) === false && pc.AUTOMATION_HEADER_MARGIN === 0.04);
+  // A ResizeObserver stand-in: what is observed, and a way to fire it.
+  const observers = [];
+  globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); } observe(el) { this.targets.push(el); } disconnect() {} };
+  const thread = { clientHeight: 600 };
+  const field = { offsetHeight: 40 };
+  const t = mount(AutomationView, { ...props, header: { ...header, summary: { ...summary, automation_id: "r0" } } });
+  const root = { clientHeight: 1000, querySelector: (sel) => (sel === ".pc-chat-thread" ? thread : sel === ".pc-composer__textarea" ? field : null) };
+  t.tree.ref.current = root;
+  setTop(t, 380);
+  t.rerender({ header });
+  const ro = observers.at(-1);
+  check("measure: the thread itself is observed (a footer or composer change is seen)", ro?.targets.includes(thread));
+  check("typing: full to start with", t.tree.props["data-header"] === "full");
+  // The person types three more lines: the composer grows, the thread shrinks by as much.
+  field.offsetHeight = 120;
+  thread.clientHeight = 520;
+  ro.cb();
+  t.render();
+  check("typing: lines typed in the composer never flip the header", t.tree.props["data-header"] === "full");
+  // A footer card appears below (the composer at rest): the observer sees it, the header goes compact.
+  field.offsetHeight = 40;
+  thread.clientHeight = 500;
+  ro.cb();
+  t.render();
+  check("footer: one that appears later is seen by the observer (compact, no id change)", t.tree.props["data-header"] === "compact");
+  delete globalThis.ResizeObserver;
 }
 
 if (failures) {

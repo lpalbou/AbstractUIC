@@ -45,7 +45,7 @@ import { boundedArtifactFetch, type MessageArtifact } from "./message_artifacts.
 import { runInputFiles } from "./automation_markdown.js";
 import { RunContextDialog, type RunContextReader, type RunContextTarget } from "./run_context.js";
 import { WORKFLOW_INTERACTION_LABELS, type WorkflowInteraction } from "./workflow_interaction.js";
-import { WorkflowChat } from "./workflow_chat.js";
+import { WorkflowChat, type WorkflowChatProps } from "./workflow_chat.js";
 import { chatHiddenErrors } from "./chat_thread.js";
 import { RovingToolbar } from "./roving_toolbar.js";
 import type { GatewayFetch } from "./workspace_browser.js";
@@ -220,6 +220,10 @@ export type AutomationChatProps = {
   renderRunActions?: (row: OccurrenceRow) => React.ReactNode;
   /** The composer's starting height in lines (`AutomationView` asks for 1 on a short pane). */
   composerRows?: number;
+  /** The "Not sent" talk messages the host kept (`WorkflowChat` `initialUnsent`; under the automation's id). */
+  initialUnsent?: WorkflowChatProps["initialUnsent"];
+  /** Told the talk messages that could not be sent, per automation (`WorkflowChat` `onUnsentChange`). */
+  onUnsentChange?: WorkflowChatProps["onUnsentChange"];
   /** Earlier failed runs shown or hidden (default hidden; the newest run always shows; unseen failed runs are hidden and counted as new). */
   showErrors?: boolean;
   onShowErrorsChange?: (show: boolean) => void;
@@ -450,6 +454,8 @@ export function AutomationChat(props: AutomationChatProps): React.ReactElement {
         footer={props.footer}
         interaction={interaction}
         conversationKey={id}
+        {...(props.initialUnsent ? { initialUnsent: props.initialUnsent } : {})}
+        {...(props.onUnsentChange ? { onUnsentChange: props.onUnsentChange } : {})}
         {...(props.composerRows ? { composerRows: props.composerRows } : {})}
         errorWords={AUTOMATION_CHAT_ERROR_WORDS}
         unreadIds={unreadIds}

@@ -131,7 +131,8 @@ const AutomationSummary = {
   next_fire_at: t.opt(t.ts),
   current_occurrence: t.opt(t.nullable({ index: t.pos, run_id: t.uuid, attempt: t.pos, status: t.lit("admitted", "running", "backoff") })),
   occurrence_count: t.nonneg,
-  last_occurrence: t.opt({ run_id: t.uuid, index: t.pos, status: t.nonempty, attempts: t.pos, fired_at: t.ts, finished_at: t.opt(t.ts), excerpt: t.str, notify: Notify }),
+  // The list serves the newest run's notify title only (AbstractGateway 0.30+): no body there.
+  last_occurrence: t.opt({ run_id: t.uuid, index: t.pos, status: t.nonempty, attempts: t.pos, fired_at: t.ts, finished_at: t.opt(t.ts), excerpt: t.str, notify: t.nullable({ title: t.nonempty }) }),
   attention: { pending_waits: t.nonneg, unread: t.bool, unseen_count: t.nonneg, cursor: t.re(/^att1:\d+$/), items: t.arr(AttentionItem, 20), waits: t.arr(AttentionWait, 20) },
   legacy: t.bool,
   revision: t.nullable(t.pos),
@@ -221,6 +222,7 @@ const CODES = {
   unknown_trigger_source: 422,
 };
 const errItems = fx["errors.json"].items;
+check("list.json: a newest run's notify is its title only (the gateway sends no body there)", fx["list.json"].items.every((a) => !a.last_occurrence?.notify || Object.keys(a.last_occurrence.notify).join() === "title"));
 const seenCodes = new Set(errItems.map((e) => e.body.detail.reason_code));
 check("errors.json: every contract code has a body", Object.keys(CODES).every((c) => seenCodes.has(c)), JSON.stringify([...seenCodes]));
 check("errors.json: no code outside the contract", [...seenCodes].every((c) => c in CODES));

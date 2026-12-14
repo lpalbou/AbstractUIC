@@ -528,7 +528,8 @@ export const ChatComposer = React.forwardRef<HTMLTextAreaElement, ChatComposerPr
   ) : null;
 
   return (
-    <div className={["pc-composer", compact ? "pc-composer--compact" : "", props.className].filter(Boolean).join(" ")}>
+    // One line (`rows={1}`, a short pane): the actions sit beside the text, one row in all.
+    <div className={["pc-composer", compact ? "pc-composer--compact" : "", props.className].filter(Boolean).join(" ")} {...(compact && rows === 1 ? { "data-one-row": "" } : {})}>
       {props.leading}
       {mentionLines}
       <textarea

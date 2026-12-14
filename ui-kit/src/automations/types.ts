@@ -214,8 +214,12 @@ export type LastOccurrence = {
   fired_at: Timestamp;
   finished_at?: Timestamp;
   excerpt: string;
-  notify: Notify | null;
+  /** What was sent for the newest run: the list serves its title only (AbstractGateway 0.30+). */
+  notify: LastOccurrenceNotify | null;
 };
+
+/** `LastOccurrence.notify`: the title; `body` is absent on current gateways (older ones served it). */
+export type LastOccurrenceNotify = { title: string; body?: string };
 
 /** What a running run is doing now (`AutomationLive.state`). A run waiting to retry has no `live`
  * (`CurrentOccurrence.status` `"backoff"` says so). */

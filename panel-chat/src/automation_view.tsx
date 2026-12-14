@@ -27,10 +27,16 @@ export const AUTOMATION_VIEW_WORDS = { controls: "Controls", hide: "Hide control
  * runs (`fixed`: the header, the host's facts, the composer, as measured with the full header) leaves
  * the runs at least `share` of the page's height `pageHeight`.
  */
-export function automationHeaderCompact(pageHeight: number, fixed: number, share = AUTOMATION_THREAD_SHARE): boolean {
+export function automationHeaderCompact(pageHeight: number, fixed: number, share = AUTOMATION_THREAD_SHARE, wasCompact = false): boolean {
   if (!(pageHeight > 0)) return false;
-  return (pageHeight - fixed) / pageHeight < share - 1e-9;
+  // Back to the full header only with a margin (AUTOMATION_HEADER_MARGIN): no flip at the edge.
+  return (pageHeight - fixed) / pageHeight < share + (wasCompact ? AUTOMATION_HEADER_MARGIN : 0) - 1e-9;
 }
+
+/** The extra share the runs must have before a compact header comes back full (hysteresis). */
+export const AUTOMATION_HEADER_MARGIN = 0.04;
+
+const thread0 = (root: HTMLElement): Element => root.querySelector(".pc-chat-thread") ?? root;
 
 export type AutomationViewProps = {
   /** The header card's props (`AutomationHeaderCard`). */
@@ -58,6 +64,8 @@ export function AutomationView(props: AutomationViewProps): React.ReactElement {
   // The height the opened card may take: the view less its top row (never past the view).
   const [room, setRoom] = useState(0);
   const fixedFull = useRef(0);
+  const headFull = useRef(0);
+  const fieldRest = useRef(0);
   const [compact, setCompact] = useState(false);
   const [short, setShort] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -73,9 +81,20 @@ export function AutomationView(props: AutomationViewProps): React.ReactElement {
       if (!page || !thread) return;
       setShort(page < AUTOMATION_SHORT_PANE_PX);
       setRoom(Math.max(0, page - (rowRef.current?.offsetHeight ?? 0) - 20));
+      // What is not the runs = the full header (kept from its last full measurement) + everything
+      // below the header measured NOW (the composer, the host's footer card), so a footer that
+      // appears while compact counts too.
+      const top = topRef.current?.offsetHeight ?? 0;
+      // The composer counts at its resting height: lines the person types never flip the header.
+      const field = root.querySelector<HTMLElement>(".pc-composer__textarea");
+      const fieldHeight = field?.offsetHeight ?? 0;
+      if (field && (fieldRest.current === 0 || fieldHeight < fieldRest.current)) fieldRest.current = fieldHeight;
+      const typed = field ? Math.max(0, fieldHeight - fieldRest.current) : 0;
       setCompact((was) => {
-        if (!was) fixedFull.current = page - thread.clientHeight;
-        return automationHeaderCompact(page, fixedFull.current);
+        const below = Math.max(0, page - top - thread.clientHeight - typed);
+        if (!was) headFull.current = top;
+        fixedFull.current = headFull.current + below;
+        return automationHeaderCompact(page, fixedFull.current, AUTOMATION_THREAD_SHARE, was);
       });
     };
     decide();
@@ -83,6 +102,8 @@ export function AutomationView(props: AutomationViewProps): React.ReactElement {
     const watch = new ResizeObserver(decide);
     watch.observe(root);
     if (headRef.current) watch.observe(headRef.current);
+    // The thread shrinks when a footer or a taller composer appears below it.
+    watch.observe(thread0(root));
     return () => watch.disconnect();
   }, [id]);
   useEffect(() => {

@@ -78,7 +78,7 @@ export { READ_ALOUD_INITIAL, readAloudPhase, readAloudStep } from "./read_aloud.
 export type { ReadAloudInput, ReadAloudPhase, ReadAloudReply, ReadAloudState } from "./read_aloud.js";
 export { formatMessageStamp, messageStampTitle, messageStampIso, localDayKey, useLocalDay } from "./message_footer.js";
 export { ChatThread, CHAT_ERROR_WORDS, CHAT_JUMP_HIDE_MS, CHAT_JUMP_WORDS, chatErrorsLabel, chatHiddenErrors, type ChatErrorWords, type ChatThreadProps } from "./chat_thread.js";
-export { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentWords } from "./chat_unsent.js";
+export { CHAT_UNSENT_WORDS, type ChatUnsent, type ChatUnsentCopy, type ChatUnsentWords } from "./chat_unsent.js";
 export { WorkingDots } from "./working_dots.js";
 export { ToolActivity, ToolActivityGroup, toolArguments, toolPreview } from "./tool_activity.js";
 export { ToolSandboxLine, toolSandbox, sandboxEvidence, type ToolSandbox, type ToolSandboxRow } from "./sandbox_line.js";
@@ -196,7 +196,8 @@ export {
   type RunContextTarget,
 } from "./run_context.js";
 export { RovingToolbar, rovingIndex } from "./roving_toolbar.js";
-export { AutomationView, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
+export { ChatSendAttempts, readStoredShowErrors, useStoredShowErrors, writeStoredShowErrors } from "./chat_helpers.js";
+export { AutomationView, AUTOMATION_HEADER_MARGIN, AUTOMATION_SHORT_PANE_PX, AUTOMATION_THREAD_SHARE, AUTOMATION_VIEW_WORDS, automationHeaderCompact, type AutomationViewProps } from "./automation_view.js";
 export { presentInteraction, type InteractionController, type PresentInteractionOptions } from "./present_interaction.js";
 export {
   WorkspaceBrowser,

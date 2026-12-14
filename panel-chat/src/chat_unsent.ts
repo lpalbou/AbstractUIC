@@ -52,6 +52,46 @@ export type UnsentSend = {
   after: string | null;
 };
 
+/**
+ * A message that could not be sent, as a host keeps it between mounts (`WorkflowChat`
+ * `onUnsentChange` / `initialUnsent`): plain data, under the conversation identity it was written in
+ * (`conversationKey`, else `mentionSessionKey`, else `attachmentScope`). Only messages of a keyed
+ * conversation are reported.
+ */
+export type ChatUnsentCopy = {
+  id: string;
+  /** The conversation identity it belongs to: shown and retried only there. */
+  conversation: string;
+  text: string;
+  mentions: ChatMentionSent[];
+  route: UnsentSend["route"];
+  reason: string;
+  /** The id of the thread's last message when it was sent; null = the thread was empty. */
+  after: string | null;
+};
+
+/** The host's copy of a kept message (null for one of an unkeyed conversation: it cannot be told apart later). */
+export function unsentCopy(e: UnsentSend): ChatUnsentCopy | null {
+  if (!e.conversation.startsWith("key:")) return null;
+  return { id: e.id, conversation: e.conversation.slice(4), text: e.text, mentions: e.mentions.map((m) => ({ ...m })), route: e.route, reason: e.reason, after: e.after };
+}
+
+/** A kept message from the host's copy (its chips are its mentions; never sending). */
+export function unsentFromCopy(c: ChatUnsentCopy): UnsentSend {
+  const mentions = Array.isArray(c.mentions) ? c.mentions : [];
+  return {
+    id: String(c.id),
+    conversation: `key:${c.conversation}`,
+    text: String(c.text ?? ""),
+    chips: mentions.map((m) => ({ id: m.id, name: m.name, kind: m.kind, ...(typeof m.start === "number" ? { start: m.start } : {}) })),
+    mentions,
+    route: c.route?.kind === "steer" ? { kind: "steer", mode: c.route.mode === "queue" ? "queue" : "guide" } : { kind: "send" },
+    reason: String(c.reason ?? ""),
+    sending: false,
+    after: typeof c.after === "string" ? c.after : null,
+  };
+}
+
 export type UnsentStep =
   | { type: "failed"; entry: UnsentSend }
   | { type: "retrying"; id: string }
